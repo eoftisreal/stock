@@ -736,6 +736,14 @@ export default function App() {
           count: data.rows.length,
           missing: Array.isArray(data.missing) ? data.missing.length : 0,
           partialError: data.partialError,
+          // A valid supplement can legitimately omit fields. Only retry when
+          // the supplemental request itself failed to supply a record.
+          retryable: data.rows
+            .filter(
+              ({ ratios }) =>
+                ratios?.marketCap == null && !ratios?.supplementalVersion,
+            )
+            .map(({ symbol }) => symbol),
         };
       }
     } catch (e) {
@@ -809,6 +817,7 @@ export default function App() {
     setPendingRatios(missingVisible);
     (async () => {
       try {
+        const retry = [];
         // Return the first rows quickly while the supplemental source is paced.
         for (let i = 0; i < missingVisible.length; i += 6) {
           if (c.signal.aborted) break;
@@ -818,7 +827,14 @@ export default function App() {
           );
           if (c.signal.aborted) return;
           if (batch.partialError) throw Error(batch.partialError);
+          retry.push(...(batch.retryable || []));
           setPendingRatios(missingVisible.slice(i + 6));
+        }
+        // A larger failure suggests a provider outage. Leave manual retry available.
+        if (retry.length > 0 && retry.length <= 3 && !c.signal.aborted) {
+          setPendingRatios(retry);
+          const retried = await fetchRatioBatch(retry, c.signal, true);
+          if (retried.partialError) throw Error(retried.partialError);
         }
       } catch (e) {
         if (!c.signal.aborted)

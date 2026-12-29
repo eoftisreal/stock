@@ -90,7 +90,12 @@ app.get("/api/*", async (req, res) => {
           symbol: s.symbol,
           ratios: {
             ...ratios(s.symbol),
-            marketCap: s.symbol === "VISL" && !req.query.refresh ? null : 12345,
+            marketCap:
+              ["VISL", "RELIANCE"].includes(s.symbol) && !req.query.refresh
+                ? null
+                : 12345,
+            supplementalVersion:
+              s.symbol === "RELIANCE" && !req.query.refresh ? undefined : 3,
           },
           retrievedAt,
         })),
@@ -224,6 +229,11 @@ try {
     );
   let dimensions = await measure();
   await waitFor("!!document.querySelector('.page-coverage button')");
+  assert.ok(
+    ratioRequests.some(
+      (req) => req.refresh === "1" && req.symbols === "RELIANCE",
+    ),
+  );
   assert.ok(
     await evaluate(
       `[...document.querySelectorAll('.results tr')].some(tr=>tr.innerText.includes("TATAGOLD") && tr.innerText.includes("N/A"))`,
