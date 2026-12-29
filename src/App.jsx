@@ -20,6 +20,7 @@ import {
   compileQuery,
   evaluateScreen,
   computeSignalValue,
+  metricState,
   csvExport,
 } from "../shared/screen.js";
 import { mergeStockData, metricProvenance } from "../shared/fundamentals.js";
@@ -49,6 +50,11 @@ const STARTER = [
 ];
 
 const DEFAULT_COLUMNS = ["price", "change", "marketCap", "pe", "roe"];
+const coreRatios = ["marketCap", "pe", "roe"];
+const quoteFields = new Set(["price", "change", "volume", "high52", "low52"]);
+const isFund = (row) => /ETF|FUND|INDEX/i.test(row.instrumentType || "");
+const needsCoreData = (row) =>
+  !isFund(row) && coreRatios.some((k) => row[k] == null);
 
 // 8 One-Click Everyday Goals for non-technical users
 const EASY_GOALS = [
@@ -311,7 +317,7 @@ export default function App() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(""),
     [progress, setProgress] = useState(""),
-    [viewportSyncing, setViewportSyncing] = useState(false),
+    [pendingRatios, setPendingRatios] = useState([]),
     [search, setSearch] = useState(initialRoute.search),
     [debouncedSearch, setDebouncedSearch] = useState(initialRoute.search),
     [sector, setSector] = useState(initialRoute.sector),
@@ -729,6 +735,7 @@ export default function App() {
         return {
           count: data.rows.length,
           missing: Array.isArray(data.missing) ? data.missing.length : 0,
+          partialError: data.partialError,
         };
       }
     } catch (e) {
@@ -772,6 +779,9 @@ export default function App() {
   }
 
   const visibleSymbolsKey = visible.map((r) => r.symbol).join(",");
+  const viewportSyncing = pendingRatios.length > 0;
+  const missingPage = visible.filter(needsCoreData);
+  const visibleFunds = visible.filter(isFund).length;
   useEffect(() => {
     if (
       !["Screener", "Watchlist"].includes(tab) ||
@@ -784,8 +794,10 @@ export default function App() {
     const missingVisible = visible
       .filter(
         (r) =>
-          (r.supplementalVersion !== 2 ||
-            (r.pe == null && r.roe == null && r.roce == null)) &&
+          !isFund(r) &&
+          (r.supplementalVersion !== 3 ||
+            needsCoreData(r) ||
+            !(Date.parse(r.ratioRetrievedAt) > Date.now() - 86400000)) &&
           !attemptedRatioSymbols.current.has(r.symbol),
       )
       .map((r) => r.symbol);
@@ -794,17 +806,25 @@ export default function App() {
     missingVisible.forEach((s) => attemptedRatioSymbols.current.add(s));
 
     const c = new AbortController();
-    setViewportSyncing(true);
+    setPendingRatios(missingVisible);
     (async () => {
       try {
-        for (let i = 0; i < missingVisible.length; i += 25) {
+        // Return the first rows quickly while the supplemental source is paced.
+        for (let i = 0; i < missingVisible.length; i += 6) {
           if (c.signal.aborted) break;
-          await fetchRatioBatch(missingVisible.slice(i, i + 25), c.signal);
+          const batch = await fetchRatioBatch(
+            missingVisible.slice(i, i + 6),
+            c.signal,
+          );
+          if (c.signal.aborted) return;
+          if (batch.partialError) throw Error(batch.partialError);
+          setPendingRatios(missingVisible.slice(i + 6));
         }
-      } catch {
-        // Silent background prefetch
+      } catch (e) {
+        if (!c.signal.aborted)
+          setError("Could not finish loading fundamentals. " + e.message);
       } finally {
-        if (!c.signal.aborted) setViewportSyncing(false);
+        if (!c.signal.aborted) setPendingRatios([]);
       }
     })();
 
@@ -813,7 +833,7 @@ export default function App() {
       // StrictMode replays effects and sorting can change the viewport while a
       // batch is loading. Cancelled requests must remain eligible for retry.
       missingVisible.forEach((s) => attemptedRatioSymbols.current.delete(s));
-      setViewportSyncing(false);
+      setPendingRatios([]);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleSymbolsKey, health?.tokenConfigured, company, busy, tab]);
@@ -1004,26 +1024,43 @@ export default function App() {
     try {
       if (kind === "quotes") {
         const list = [...universe];
-        for (let i = 0; i < list.length; i += 100) {
+        for (let i = 0; i < list.length; i += 300) {
           if (c.signal.aborted) break;
-          setProgress(`${Math.min(i + 100, list.length)} / ${list.length}`);
-          const data = await fetchQuotes(
-            list.slice(i, i + 100).map((s) => s.symbol),
-            c.signal,
-          );
-          count += data.rows.length;
-          missing += data.missing.length;
+          setProgress(`${Math.min(i + 300, list.length)} / ${list.length}`);
+          const requests = [];
+          for (
+            let start = i;
+            start < Math.min(i + 300, list.length);
+            start += 100
+          ) {
+            requests.push(
+              fetchQuotes(
+                list.slice(start, start + 100).map((s) => s.symbol),
+                c.signal,
+              ),
+            );
+          }
+          const batches = await Promise.allSettled(requests);
+          for (const response of batches) {
+            if (response.status !== "fulfilled") continue;
+            count += response.value.rows.length;
+            missing += response.value.missing.length;
+          }
+          const failure = batches.find((r) => r.status === "rejected");
+          if (failure) throw failure.reason;
         }
       } else {
-        const prioritySymbols = [
-          ...new Set([
-            ...visible.map((s) => s.symbol),
-            ...result.map((s) => s.symbol),
-            ...universe.map((s) => s.symbol),
-          ]),
-        ];
-        const queue = prioritySymbols;
-        const BATCH_SIZE = 25;
+        const queue =
+          kind === "missing"
+            ? missingPage.map((r) => r.symbol)
+            : [
+                ...new Set(
+                  [...visible, ...result, ...universe]
+                    .filter((r) => !isFund(r))
+                    .map((r) => r.symbol),
+                ),
+              ];
+        const BATCH_SIZE = kind === "missing" ? 6 : 25;
 
         for (let i = 0; i < queue.length; i += BATCH_SIZE) {
           if (c.signal.aborted) break;
@@ -1035,6 +1072,7 @@ export default function App() {
           const batchRes = await fetchRatioBatch(slice, c.signal, true);
           count += batchRes.count;
           missing += batchRes.missing;
+          if (batchRes.partialError) throw Error(batchRes.partialError);
         }
       }
       setMessage(
@@ -2315,11 +2353,46 @@ export default function App() {
                           {busy
                             ? `Batch-loading ${busy}: ${progress}`
                             : viewportSyncing
-                              ? "Auto-loading P/E & ROE for visible page…"
+                              ? `Loading fundamentals · ${pendingRatios.length} companies remaining`
                               : `${result.length} matches; ${screening.evaluated - result.length} failed; ${screening.notEvaluated.length} not evaluated across all active conditions`}
                         </span>
                       </div>
 
+                      {(visibleFunds > 0 ||
+                        (!busy && !viewportSyncing && missingPage.length > 0) ||
+                        busy === "missing") && (
+                        <div className="page-coverage actions">
+                          {visibleFunds > 0 && (
+                            <span>
+                              N/A · Company ratios do not apply to{" "}
+                              {visibleFunds}{" "}
+                              {visibleFunds === 1 ? "fund" : "funds"} on this
+                              page.
+                            </span>
+                          )}
+                          {!busy &&
+                            !viewportSyncing &&
+                            missingPage.length > 0 && (
+                              <>
+                                <span>
+                                  {missingPage.length}{" "}
+                                  {missingPage.length === 1
+                                    ? "company is"
+                                    : "companies are"}{" "}
+                                  missing market cap, P/E or ROE.
+                                </span>
+                                {health?.tokenConfigured && (
+                                  <button onClick={() => load("missing")}>
+                                    Retry missing data
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          {busy === "missing" && (
+                            <span>Retrying missing data · {progress}</span>
+                          )}
+                        </div>
+                      )}
                       <details className="coverage-details">
                         <summary>
                           Data coverage: {screening.evaluated} /{" "}
@@ -2436,10 +2509,9 @@ export default function App() {
                                   const signal = computeSignalValue(r, applied);
                                   const spark = buildSparklinePoints(r);
                                   const isRatioPending =
-                                    viewportSyncing &&
-                                    r.pe == null &&
-                                    r.roe == null &&
-                                    !ratios[r.symbol]?.ratioRetrievedAt;
+                                    pendingRatios.includes(r.symbol) ||
+                                    (busy === "quotes" && !isFund(r)) ||
+                                    (busy === "missing" && needsCoreData(r));
                                   return (
                                     <tr key={r.symbol}>
                                       <td>
@@ -2463,7 +2535,12 @@ export default function App() {
                                         </button>
                                         <small>
                                           {r.symbol}{" "}
-                                          <span>· {r.sector || "NSE"}</span>
+                                          <span>
+                                            ·{" "}
+                                            {isFund(r)
+                                              ? r.instrumentType
+                                              : r.sector || "NSE"}
+                                          </span>
                                         </small>
                                       </td>
                                       <td className="signal-cell">
@@ -2478,35 +2555,37 @@ export default function App() {
                                           className="num-cell"
                                           key={k}
                                           title={
-                                            k === "marketCap"
-                                              ? r.marketCapSource
-                                                ? `Company market cap in ₹ crore · ${r.marketCapSource} · retrieved ${new Date(r.marketCapRetrievedAt).toLocaleString("en-IN")}`
-                                                : r.marketCap != null
-                                                  ? "Company market cap in ₹ crore"
-                                                  : "Company market cap unavailable. Retry loading ratios or import marketCap in ₹ crore."
-                                              : JSON.stringify(
-                                                  metricProvenance(r, k),
-                                                )
+                                            isFund(r) && !quoteFields.has(k)
+                                              ? "Company fundamentals do not apply to funds."
+                                              : k === "marketCap"
+                                                ? r.marketCapSource
+                                                  ? `Company market cap in ₹ crore · ${r.marketCapSource} · retrieved ${new Date(r.marketCapRetrievedAt).toLocaleString("en-IN")}`
+                                                  : r.marketCap != null
+                                                    ? "Company market cap in ₹ crore"
+                                                    : "Company market cap unavailable. Retry loading ratios or import marketCap in ₹ crore."
+                                                : JSON.stringify(
+                                                    metricProvenance(r, k),
+                                                  )
                                           }
                                         >
-                                          {k === "change" && r[k] != null ? (
+                                          {isFund(r) && !quoteFields.has(k) ? (
+                                            <span className="muted tiny">
+                                              N/A
+                                            </span>
+                                          ) : k === "change" && r[k] != null ? (
                                             <span
                                               className={`delta-pill ${r[k] >= 0 ? "positive" : "negative"}`}
                                             >
                                               {fmtDelta(r[k])}
                                             </span>
-                                          ) : (k === "marketCap" &&
-                                              r[k] == null &&
-                                              viewportSyncing) ||
-                                            (isRatioPending &&
-                                              [
-                                                "pe",
-                                                "roe",
-                                                "pb",
-                                                "roce",
-                                              ].includes(k)) ? (
+                                          ) : r[k] == null &&
+                                            isRatioPending &&
+                                            !quoteFields.has(k) &&
+                                            metricState(r, k) !==
+                                              "not-applicable" ? (
                                             <div
                                               className="skeleton"
+                                              aria-label="Loading fundamentals"
                                               style={{
                                                 width: 48,
                                                 height: 14,

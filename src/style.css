@@ -2324,6 +2324,16 @@ footer {
 .coverage-details {
   padding: 12px;
 }
+.page-coverage {
+  padding: 10px 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--panel-subtle);
+}
+.page-coverage button {
+  margin-left: auto;
+  padding: 5px 10px;
+}
 .workspace > *,
 .content,
 .stock-page,

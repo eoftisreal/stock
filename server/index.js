@@ -35,7 +35,8 @@ const hasClient = existsSync(distIndex);
 
 if (onRender) {
   const hostname = process.env.RENDER_EXTERNAL_HOSTNAME?.toLowerCase();
-  if (!hostname) throw Error("Render did not provide RENDER_EXTERNAL_HOSTNAME.");
+  if (!hostname)
+    throw Error("Render did not provide RENDER_EXTERNAL_HOSTNAME.");
   if (!hasClient && process.env.NODE_ENV !== "test")
     throw Error("Missing dist/index.html. Run npm run build before starting.");
 
@@ -56,7 +57,9 @@ if (onRender) {
 
 function localHost(value) {
   try {
-    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(value).hostname);
+    return ["127.0.0.1", "localhost", "[::1]"].includes(
+      new URL(value).hostname,
+    );
   } catch {
     return false;
   }
@@ -69,9 +72,7 @@ app.use("/api", (req, res, next) => {
     ? !origin || origin === `https://${host}`
     : localHost(`http://${host}`) && (!origin || localHost(origin));
   if (!allowed || req.headers["sec-fetch-site"] === "cross-site")
-    return res
-      .status(403)
-      .json({ error: "Request origin is not allowed." });
+    return res.status(403).json({ error: "Request origin is not allowed." });
   const now = Date.now(),
     key = req.ip;
   let entry = requestWindows.get(key);
@@ -114,14 +115,21 @@ try {
   for (const s of imported)
     if (s.symbol && /^NSE_EQ\|[A-Z0-9]+$/.test(s.key)) {
       stocks[s.symbol] = [s.key, String(s.name || s.symbol)];
+      const fundIsin = s.key.startsWith("NSE_EQ|INF");
       instrumentMetadata.set(s.symbol, {
         instrumentType:
-          s.instrumentType ||
-          (/\bETF\b|EXCHANGE TRADED/i.test(s.name || "") ? "ETF" : "EQ"),
+          /\bETF\b|EXCHANGE TRADED/i.test(s.name || "") ||
+          s.instrumentType === "ETF"
+            ? "ETF"
+            : fundIsin
+              ? "FUND"
+              : s.instrumentType || "EQ",
         sector: s.sector || null,
-        classificationSource: s.instrumentType
-          ? "Instrument catalogue"
-          : "Catalogue EQ; explicit ETF names flagged; other fund types may be unidentified",
+        classificationSource: fundIsin
+          ? "Fund issuer ISIN (INF)"
+          : s.instrumentType
+            ? "Instrument catalogue"
+            : "Catalogue EQ; explicit ETF names flagged; other fund types may be unidentified",
       });
     }
 } catch (e) {
@@ -148,7 +156,7 @@ async function withSupplementalFundamentals(
 ) {
   if (
     !refresh &&
-    ratios.supplementalVersion === 2 &&
+    ratios.supplementalVersion === 3 &&
     ratios.supplementalBasis === basis
   )
     return ratios;
@@ -157,7 +165,7 @@ async function withSupplementalFundamentals(
     let supplemental =
       !refresh &&
       cached?.expires > Date.now() &&
-      cached.ratios?.supplementalVersion === 2 &&
+      cached.ratios?.supplementalVersion === 3 &&
       cached.ratios?.supplementalBasis === basis
         ? cached.ratios
         : null;
@@ -840,7 +848,9 @@ app.use((err, _req, res, _next) => {
 
 if (process.env.NODE_ENV !== "test") {
   const server = app.listen(PORT, HOST, () => {
-    console.log(`StockScope listening on http://${HOST}:${server.address().port}`);
+    console.log(
+      `StockScope listening on http://${HOST}:${server.address().port}`,
+    );
     console.log(
       `Upstox token: ${TOKEN_CONFIGURED ? "configured (not yet verified)" : "MISSING / PLACEHOLDER"}`,
     );

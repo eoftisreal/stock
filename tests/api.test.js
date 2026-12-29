@@ -54,6 +54,24 @@ after(() => {
   globalThis.fetch = originalFetch;
   server.close();
 });
+test("the catalogue identifies fund ISINs even when ETF is absent from the name", async () => {
+  const stocks = await (await fetch(base + "/api/instruments")).json();
+  for (const symbol of [
+    "TATAGOLD",
+    "TATSILV",
+    "SILVERBEES",
+    "GOLDBEES",
+    "LIQUIDCASE",
+  ])
+    assert.match(
+      stocks.find((r) => r.symbol === symbol).instrumentType,
+      /ETF|FUND/,
+    );
+  assert.equal(
+    stocks.find((r) => r.symbol === "BANDHANBNK").instrumentType,
+    "EQ",
+  );
+});
 const response = (data, status = 200) =>
   new Response(JSON.stringify({ status: "success", data }), {
     status,
@@ -151,7 +169,7 @@ test("company ratios automatically load missing dividends and holdings without r
       ratios.promoterHoldingSource,
       "Upstox Fundamentals (provider-reported)",
     );
-    assert.equal(ratios.supplementalVersion, 2);
+    assert.equal(ratios.supplementalVersion, 3);
   } finally {
     marketCapHandler = () => new Response("Unavailable", { status: 404 });
   }
@@ -347,6 +365,35 @@ test("an empty primary company description loads a source-labelled fallback", as
     assert.equal(result.data.sector, "Financial Services");
     assert.equal(result.data.company_profile_source, "Screener.in");
     assert.ok(result.data.company_profile_url.includes("/MONEYVIEW/"));
+  } finally {
+    marketCapHandler = () => new Response("Unavailable", { status: 404 });
+  }
+});
+
+test("a successful consolidated page without market cap falls back only for that field", async () => {
+  handler = async () => response([{ name: "P/E", company_value: "13" }]);
+  marketCapHandler = (url) =>
+    new Response(
+      String(url).includes("/consolidated/")
+        ? '<span>NSE: MOTISONS</span><li><span>ROE</span><span class="number">8</span>%</li>'
+        : '<span>NSE: MOTISONS</span><li><span>Market Cap</span><span class="number">1,023</span> Cr.</li><li><span>ROE</span><span class="number">9</span>%</li><li><span>ROCE</span><span class="number">18</span>%</li>',
+    );
+  try {
+    const data = await (
+      await fetch(base + "/api/ratios?symbols=MOTISONS")
+    ).json();
+    const { ratios } = data.rows[0];
+    assert.equal(ratios.marketCap, 1023);
+    assert.equal(ratios.marketCapBasis, "standalone");
+    assert.equal(
+      ratios.marketCapUrl,
+      "https://www.screener.in/company/MOTISONS/#top-ratios",
+    );
+    assert.equal(ratios.marketCapInputs.symbol, "MOTISONS");
+    assert.equal(ratios.roe, 8);
+    assert.equal(ratios.roeBasis, "consolidated");
+    assert.equal(ratios.pe, 13);
+    assert.equal(ratios.roce, undefined);
   } finally {
     marketCapHandler = () => new Response("Unavailable", { status: 404 });
   }

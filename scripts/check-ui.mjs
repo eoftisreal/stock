@@ -21,7 +21,14 @@ const catalog = [
     key: "NSE_EQ|INE1CLE01013",
   },
   { symbol: "HDFCBANK", name: "HDFC Bank", key: "NSE_EQ|INE040A01034" },
+  {
+    symbol: "TATAGOLD",
+    name: "TATAAML-TATAGOLD",
+    key: "NSE_EQ|INF277KA1976",
+    instrumentType: "FUND",
+  },
 ];
+const ratioRequests = [];
 const retrievedAt = "2026-10-22T04:00:00Z";
 const ratios = (symbol) => ({
   ...ingestProviderRatios(
@@ -43,7 +50,7 @@ const ratios = (symbol) => ({
   epsBasis: "consolidated",
   epsUrl: "https://www.screener.in/company/VISL/consolidated/#profit-loss",
   epsInputs: { row: "EPS in Rs", shareCount: null },
-  supplementalVersion: 2,
+  supplementalVersion: 3,
 });
 const app = express();
 app.get(/\/assets\/Company-.*\.js$/, async (_req, _res, next) => {
@@ -74,17 +81,22 @@ app.get("/api/*", async (req, res) => {
       missing: [],
       fetchedAt: retrievedAt,
     });
-  if (req.path === "/api/ratios")
+  if (req.path === "/api/ratios") {
+    ratioRequests.push(req.query);
     return res.json({
       rows: catalog
         .filter((s) => String(req.query.symbols).split(",").includes(s.symbol))
         .map((s) => ({
           symbol: s.symbol,
-          ratios: ratios(s.symbol),
+          ratios: {
+            ...ratios(s.symbol),
+            marketCap: s.symbol === "VISL" && !req.query.refresh ? null : 12345,
+          },
           retrievedAt,
         })),
       missing: [],
     });
+  }
   if (req.path.includes("/history/")) {
     await delay(250);
     return res.json({
@@ -211,6 +223,23 @@ try {
       `({width:document.documentElement.clientWidth,document:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1 && !el.closest('.tablewrap')).slice(0,8).map(el=>({tag:el.tagName,class:el.className,right:el.getBoundingClientRect().right}))})`,
     );
   let dimensions = await measure();
+  await waitFor("!!document.querySelector('.page-coverage button')");
+  assert.ok(
+    await evaluate(
+      `[...document.querySelectorAll('.results tr')].some(tr=>tr.innerText.includes("TATAGOLD") && tr.innerText.includes("N/A"))`,
+    ),
+  );
+  assert.ok(!ratioRequests.some((req) => req.symbols.includes("TATAGOLD")));
+  await evaluate("document.querySelector('.page-coverage button').click()");
+  await waitFor(
+    `[...document.querySelectorAll('.results tr')].some(tr=>tr.innerText.includes("VISL") && tr.innerText.includes("12,345"))`,
+  );
+  assert.ok(
+    ratioRequests.some((req) => req.refresh === "1" && req.symbols === "VISL"),
+  );
+  console.log(
+    "Fund classification and retry of only the missing company passed",
+  );
   console.log("Screener desktop:", JSON.stringify(dimensions));
   assert.ok(
     dimensions.document <= dimensions.width,

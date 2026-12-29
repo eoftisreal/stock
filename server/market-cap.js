@@ -243,27 +243,27 @@ export function fetchSupplementalFundamentals(
   queue = start.catch(() => {});
   const request = start
     .then(async () => {
-      let marketCapUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/${basis === "consolidated" ? "consolidated/" : ""}`;
+      const marketCapUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/${basis === "consolidated" ? "consolidated/" : ""}`;
       const options = {
         headers: { Accept: "text/html" },
         signal: AbortSignal.timeout(8000),
       };
-      let response = await fetch(marketCapUrl, options);
-      let sourceBasis = basis;
+      const response = await fetch(marketCapUrl, options);
       if (response.status === 404 && basis === "consolidated") {
-        marketCapUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/`;
-        response = await fetch(marketCapUrl, options);
-        sourceBasis = "standalone";
+        const standalone = await fetchSupplementalFundamentals(
+          symbol,
+          "standalone",
+          refresh,
+        );
+        return { ...standalone, supplementalBasis: basis };
       }
       if ([403, 429].includes(response.status))
         retrySourceAt = Date.now() + 5 * 60 * 1000;
       if (!response.ok)
         throw Error(`Market cap source returned HTTP ${response.status}.`);
-      const fields = parseSupplementalFundamentals(
-        await response.text(),
-        symbol,
-      );
-      if (!Object.keys(fields).length)
+      const html = await response.text();
+      const fields = parseSupplementalFundamentals(html, symbol);
+      if (!matchingCompany(html, symbol))
         throw Error("Supplemental company data is unavailable.");
       const retrievedAt = new Date().toISOString();
       for (const key of [
@@ -284,7 +284,7 @@ export function fetchSupplementalFundamentals(
         fields[`${key}Source`] = "Screener.in";
         fields[`${key}Url`] = marketCapUrl;
         fields[`${key}RetrievedAt`] = retrievedAt;
-        fields[`${key}Basis`] = sourceBasis;
+        fields[`${key}Basis`] = basis;
         fields[`${key}Inputs`] = {
           ...fields[`${key}Inputs`],
           dataset: marketCapUrl,
@@ -303,9 +303,28 @@ export function fetchSupplementalFundamentals(
         fields[`${key}Url`] =
           `${marketCapUrl}#${fields[`${key}Inputs`].section}`;
       }
+      // Some issuers have a valid consolidated page with no market quote.
+      // Only copy company market cap, never mix standalone earnings or ROE.
+      if (basis === "consolidated" && fields.marketCap == null) {
+        try {
+          const standalone = await fetchSupplementalFundamentals(
+            symbol,
+            "standalone",
+            refresh,
+          );
+          if (standalone.marketCap != null) {
+            for (const [key, value] of Object.entries(standalone))
+              if (key.startsWith("marketCap")) fields[key] = value;
+          }
+        } catch {
+          // Retain usable consolidated fields if the second page is unavailable.
+        }
+      }
+      if (!Object.keys(fields).length)
+        throw Error("Supplemental company data is unavailable.");
       const value = {
         ...fields,
-        supplementalVersion: 2,
+        supplementalVersion: 3,
         supplementalBasis: basis,
         companyProfileSource: "Screener.in",
         companyProfileUrl: marketCapUrl,
