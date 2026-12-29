@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: stockscope-research
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24.x"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: UPSTOX_ACCESS_TOKEN
+        sync: false
+      - key: APP_PASSWORD
+        sync: false

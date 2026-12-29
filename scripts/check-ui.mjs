@@ -1,0 +1,300 @@
+// Run after npm run build. Uses an isolated Chrome profile and fixture-only API.
+import express from "express";
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { FIELDS } from "../shared/screen.js";
+import { ingestProviderRatios } from "../shared/fundamentals.js";
+const browserPath =
+  process.env.CHROME_PATH ||
+  "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const catalog = [
+  {
+    symbol: "RELIANCE",
+    name: "Reliance Industries",
+    key: "NSE_EQ|INE002A01018",
+  },
+  {
+    symbol: "VISL",
+    name: "Vedanta Iron and Steel",
+    key: "NSE_EQ|INE1CLE01013",
+  },
+  { symbol: "HDFCBANK", name: "HDFC Bank", key: "NSE_EQ|INE040A01034" },
+];
+const retrievedAt = "2026-10-22T04:00:00Z";
+const ratios = (symbol) => ({
+  ...ingestProviderRatios(
+    [
+      { name: "P/E", company_value: "18.53" },
+      { name: "ROE", company_value: "15" },
+      { name: "ROCE", company_value: "18" },
+      { name: "P/B", company_value: "2" },
+    ],
+    {
+      symbol,
+      isin: catalog.find((s) => s.symbol === symbol).key.split("|")[1],
+      retrievedAt,
+    },
+  ),
+  eps: symbol === "VISL" ? -288200 : 55.22,
+  epsSource: "Fixture: Screener.in",
+  epsAsOf: "Mar 2026",
+  epsBasis: "consolidated",
+  epsUrl: "https://www.screener.in/company/VISL/consolidated/#profit-loss",
+  epsInputs: { row: "EPS in Rs", shareCount: null },
+  supplementalVersion: 2,
+});
+const app = express();
+app.get(/\/assets\/Company-.*\.js$/, async (_req, _res, next) => {
+  await delay(700);
+  next();
+});
+app.get("/api/*", async (req, res) => {
+  const symbol = req.path.split("/")[3];
+  if (req.path === "/api/instruments") {
+    await delay(250);
+    return res.json(catalog);
+  }
+  if (req.path === "/api/health") return res.json({ tokenConfigured: true });
+  if (req.path === "/api/quotes")
+    return res.json({
+      rows: catalog
+        .filter((s) => String(req.query.symbols).split(",").includes(s.symbol))
+        .map((s) => ({
+          ...s,
+          price: 1209,
+          change: 1,
+          volume: 10000,
+          high52: 1400,
+          low52: 900,
+          quoteTime: retrievedAt,
+          quoteRetrievedAt: retrievedAt,
+        })),
+      missing: [],
+      fetchedAt: retrievedAt,
+    });
+  if (req.path === "/api/ratios")
+    return res.json({
+      rows: catalog.map((s) => ({
+        symbol: s.symbol,
+        ratios: ratios(s.symbol),
+        retrievedAt,
+      })),
+      missing: [],
+    });
+  if (req.path.includes("/history/")) {
+    await delay(250);
+    return res.json({
+      candles: [
+        { timestamp: "2026-10-20T00:00:00Z", close: 1200, volume: 100 },
+        { timestamp: "2026-10-21T00:00:00Z", close: 1209, volume: 110 },
+      ],
+    });
+  }
+  if (req.path.endsWith("/key-ratios")) {
+    await delay(250);
+    return res.json({ data: [], ratios: ratios(symbol), retrievedAt });
+  }
+  if (req.path.endsWith("/profile"))
+    return res.json({ data: { company_profile: "Fixture company profile" } });
+  return res.json({ data: { full_statement: [] } });
+});
+app.use(express.static(path.resolve("dist")));
+app.get("*", (_req, res) => res.sendFile(path.resolve("dist/index.html")));
+const server = app.listen(0, "127.0.0.1");
+await new Promise((resolve) => server.on("listening", resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+const profile = await mkdtemp(path.join(process.cwd(), ".ui-check-"));
+let browser, socket;
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+try {
+  browser = spawn(
+    browserPath,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--disable-background-networking",
+      "--no-first-run",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      "about:blank",
+    ],
+    { windowsHide: true, stdio: "ignore" },
+  );
+  browser.on("error", (error) => {
+    console.error(error.message);
+  });
+  let port;
+  for (let i = 0; i < 120; i++) {
+    try {
+      port = (
+        await readFile(path.join(profile, "DevToolsActivePort"), "utf8")
+      ).split("\n")[0];
+      break;
+    } catch {
+      await delay(100);
+    }
+  }
+  if (!port) throw Error("Chrome debugging endpoint did not start");
+  const pages = await (
+    await fetch(`http://127.0.0.1:${port}/json/list`)
+  ).json();
+  socket = new WebSocket(
+    pages.find((page) => page.type === "page").webSocketDebuggerUrl,
+  );
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", reject, { once: true });
+  });
+  let id = 0;
+  const pending = new Map();
+  socket.addEventListener("message", ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.method === "Runtime.exceptionThrown")
+      console.log("Browser exception", JSON.stringify(m.params));
+    if (m.id) {
+      const task = pending.get(m.id);
+      if (task) {
+        pending.delete(m.id);
+        m.error ? task.reject(Error(m.error.message)) : task.resolve(m.result);
+      }
+    }
+  });
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const next = ++id;
+      pending.set(next, { resolve, reject });
+      socket.send(JSON.stringify({ id: next, method, params }));
+    });
+  const evaluate = async (expression) => {
+    const response = await send("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (response.exceptionDetails) throw Error(response.exceptionDetails.text);
+    return response.result.value;
+  };
+  const waitFor = async (expression) => {
+    for (let i = 0; i < 160; i++) {
+      if (await evaluate(expression)) return;
+      await delay(50);
+    }
+    console.log(
+      "Timed-out page:",
+      await evaluate(
+        "({url:location.href,text:document.body.innerText.slice(0,4500),details:[...document.querySelectorAll('summary')].map(el=>el.textContent),method:document.querySelector('.methodology')?.innerHTML})",
+      ),
+    );
+    throw Error(`Timed out: ${expression}`);
+  };
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1348,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `localStorage.setItem('stockscope.v2', JSON.stringify({watch:[],screens:[],notes:{},fundamentals:[],columns:${JSON.stringify(Object.keys(FIELDS))}}))`,
+  });
+  await send("Page.navigate", { url: base });
+  await waitFor(
+    "Boolean(document.querySelector('.results tbody tr .companylink'))",
+  );
+  const measure = () =>
+    evaluate(
+      `({width:document.documentElement.clientWidth,document:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1 && !el.closest('.tablewrap')).slice(0,8).map(el=>({tag:el.tagName,class:el.className,right:el.getBoundingClientRect().right}))})`,
+    );
+  let dimensions = await measure();
+  console.log("Screener desktop:", JSON.stringify(dimensions));
+  assert.ok(
+    dimensions.document <= dimensions.width,
+    "Document overflows on desktop",
+  );
+  assert.ok(
+    await evaluate(
+      "[...document.querySelectorAll('.tablewrap')].some(el=>el.scrollWidth>el.clientWidth)",
+    ),
+    "Wide table must scroll inside its container",
+  );
+  await evaluate(
+    "[...document.querySelectorAll('.results .companylink')].find(el=>el.textContent.includes('Vedanta')).click()",
+  );
+  await waitFor("Boolean(document.querySelector('.company-loading'))");
+  console.log("Company navigation: visible loading skeleton");
+  await waitFor("Boolean(document.querySelector('.metric-review'))");
+  await evaluate(
+    "[...document.querySelectorAll('details')].find(el=>el.querySelector('summary')?.textContent.includes('Scoring methodology')).open=true",
+  );
+  dimensions = await measure();
+  console.log("Company desktop:", JSON.stringify(dimensions));
+  assert.ok(
+    dimensions.document <= dimensions.width,
+    "Company document overflows",
+  );
+  await waitFor(
+    "document.querySelectorAll('.methodology tbody tr').length === 5",
+  );
+  assert.equal(
+    await evaluate("document.querySelectorAll('.methodology tbody tr').length"),
+    5,
+  );
+  assert.ok(
+    await evaluate(
+      "!document.querySelector('.stock-page').innerText.match(/Semantic Fundamental Layer|Narrative Translators|Layer [12]/i)",
+    ),
+  );
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  dimensions = await measure();
+  console.log("Company narrow:", JSON.stringify(dimensions));
+  assert.ok(
+    dimensions.document <= dimensions.width,
+    "Company document overflows at narrow width",
+  );
+  await send("Page.navigate", { url: base + "/company/HDFCBANK" });
+  await waitFor(
+    "document.body.innerText.includes('Model not supported for this sector')",
+  );
+  assert.ok(
+    await evaluate(
+      "document.querySelector('.verdict-pillars .dot').classList.contains('neutral')",
+    ),
+  );
+  console.log("Bank score: unsupported model, neutral withheld indicator");
+  await send("Page.navigate", { url: base + "/screener" });
+  await waitFor(
+    "Boolean(document.querySelector('.results tbody tr .companylink'))",
+  );
+  dimensions = await measure();
+  console.log("Screener narrow:", JSON.stringify(dimensions));
+  assert.ok(
+    dimensions.document <= dimensions.width,
+    "Screener document overflows at narrow width",
+  );
+  console.log("UI checks passed (fixture data; no live provider calls).");
+} finally {
+  socket?.close();
+  browser?.kill();
+  server.close();
+  await delay(400);
+  const resolved = path.resolve(profile),
+    root = path.resolve(process.cwd()) + path.sep;
+  if (
+    resolved.startsWith(root) &&
+    path.basename(resolved).startsWith(".ui-check-")
+  )
+    await rm(resolved, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 200,
+    }).catch(() => {});
+}

@@ -1,0 +1,68 @@
+# StockScope Research 4.0 (Architectural & UX Transformation)
+
+An Indian-equity fundamental screening and single-security conviction workspace built on a progressive disclosure architecture, Plain-English narrative ratio translators, and WCAG 2.2 AA+ ergonomic financial tables.
+
+## Deploy to Render
+
+One [Render Web Service](https://render.com/docs/web-services) serves the React build and the Express API at the same HTTPS address. The included [Blueprint](https://render.com/docs/blueprint-spec) uses the free plan and Node.js 24.
+
+1. If you already use StockScope locally, open **Data & setup** and select **Export Full Workspace Backup**. Keep that file private.
+2. Push the project to a private Git repository with `render.yaml`, `package.json` and `package-lock.json` in the repository root. Include `data/instruments.json`. Keep `.env`, backups, ZIPs, logs, `node_modules`, `dist`, and generated caches out of Git.
+3. In the [Render dashboard](https://dashboard.render.com/), select **New → Blueprint** and connect the repository. Supply both secrets when prompted. Set `APP_PASSWORD` to a strong, unique password for this site and `UPSTOX_ACCESS_TOKEN` to your Upstox token. Use different values. Leave the port and hostname to Render.
+4. Deploy and open the service's HTTPS `.onrender.com` URL. Sign in with username `stockscope` and the password you chose. This setup accepts only the assigned Render hostname. The password prompt applies only on Render.
+5. In **Data & setup**, select **Test API Access** to check the live feed. Use **Restore Workspace JSON** to bring over your backup. Watchlists, notes and saved screens stay in the browser for each site address.
+
+When the token expires, update `UPSTOX_ACCESS_TOKEN` under **Environment** for the service and redeploy. The public `/healthz` check confirms the app started independently of Upstox access. [Free services](https://render.com/docs/free) sleep when idle and can lose the temporary ratio cache on restart. The app repopulates it on demand.
+
+For manual Web Service setup, use `npm ci --include=dev && npm run build` to build, `npm start` to start, and `/healthz` for health checks. Copy the environment settings from `render.yaml`, including both private values.
+
+## Key Architectural & UX Enhancements in v4.0
+
+1. **Progressive Disclosure & Two-Layer Information Architecture**:
+   - **Layer 1 (Primary Decision Canvas)**: Global Command Palette (`⌘K` / `Ctrl+K`) with 500ms debounced type-ahead search, Recently Inspected Tickers, Watchlist bookmarks, One-Click Strategy Preset chips, and a curated default results table with a dynamic **Signal / Match Driver (`signalValue`)** column and inline **52-Week SVG Sparklines**.
+   - **Layer 2 (On-Demand Depth)**: Collapsible slide-over Fundamental Bucket Drawer (`BUCKET_FILTERS` + visual ROE/P/E range sliders), Custom Boolean Formula Builder (`⌘Enter`), and expandable multi-year Profit & Loss, Balance Sheet, and Cash Flow statement accordions.
+   - **Staged Disclosure Import Wizard**: 3-step CSV/JSON ingestion workflow with automated header alias mapping, a 5-row schema validation preview table, matched/unmatched NSE catalogue counts, and one-click **Undo Last Import** rollback protection.
+
+2. **Humanized Company Research View (`src/Company.jsx` & `shared/fundamentals.js`)**:
+   - **Calm Price Hero & Dynamic Window Picker**: Consolidated price and directional delta badge (`↑ +1.17%`), `"as of HH:mm"` provenance pill, dedicated 4-column secondary metrics sub-row (`Volume`, `Session Range`, `52-Week Range`, `Market Cap & P/E`), and timeframe window picker (`5D · 1M · 3M · 6M · 1Y · 5Y`) with dynamic window return calculation.
+   - **Contextual Peer Comparison Strip**: Side-by-side sector/starter peer benchmark strip directly beneath the Price Hero.
+   - **Executive Verdict Card & Multi-Factor Scorecard**: Deterministic `0–100` Composite Health Score weighted across Profitability & Returns (30%), Valuation Comfort (25%), Balance Sheet Health (20%), Growth & Efficiency (15%), and Price Trend & Momentum (10%), paired with an 8-point Decision Snapshot Checklist and rule-generated Plain-English Pros & Cons.
+   - **Guided View vs. Pro Analyst View Toggle**: Switch seamlessly between Plain-English Narrative Ratio Cards (with formulas and sector comparisons) and a dense multi-column analyst ratio matrix.
+
+3. **Ergonomic Financial Table & WCAG 2.2 AA+ Design System (`src/style.css`)**:
+   - Strict `font-variant-numeric: tabular-nums` and right-aligned numerical columns paired with sticky left company identifier columns.
+   - 3-tier **Row Density Switcher** (`Standard 48px`, `Compact 40px`, `Dense 34px`), `11px–12px` minimum label typography, directional delta cues (`↑` / `↓`), and high-contrast Light Mode + Calm Dark Slate Mode (`[data-theme="dark"]`).
+
+## Quick Start
+
+Company market capitalization (₹ crore), dividend yield (%), and latest quarterly promoter holding (%) load alongside ratios from public Screener.in company pages. Values are cached with the fundamentals for up to 24 hours. Reported zero dividends remain 0%; missing promoter rows or latest-quarter values remain unavailable. Source details appear in the company view, including the promoter reporting quarter. The source must be reachable from the server. Missing or blocked responses leave the value unavailable while preserving Upstox ratios; CSV/JSON imports remain available for missing coverage. Upstox profile sector market cap is never substituted for company market cap.
+
+The main page starts with the results table and filters. Use **Custom filter** to open the optional builder.
+
+Company charts support 5D through 20Y, with daily, weekly and monthly candles. Daily history is fetched in chunks within the provider's per-request limit; the chart shows the actual available dates for newer listings. The ratio matrix shows its coverage count and a refresh action. Missing upstream ratios can load from published company-page ratios and explicit income/balance-sheet rows, with source, reporting period and basis shown on sourced fields. Unpublished metrics remain unavailable.
+
+Install Node.js 22 or newer, extract the archive, and run:
+
+```sh
+npm ci
+cp .env.example .env
+```
+
+Edit `.env` and place your Upstox access token after `UPSTOX_ACCESS_TOKEN=`. Then run:
+
+```sh
+npm run dev
+```
+
+For single-server production mode locally:
+
+```sh
+npm run build
+npm start
+```
+
+Run automated tests at any time via:
+
+```sh
+npm test
+```

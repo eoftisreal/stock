@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+*.log
+.preview/
+*.zip
+data/ratios-cache.json
+data/instruments.json.tmp
+stockscope-workspace*.json
+.render-local/

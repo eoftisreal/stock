@@ -1,0 +1,35 @@
+{
+  "name": "stockscope-research",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "server": "node --watch --watch-path=server --watch-path=shared --watch-path=.env server/index.js",
+    "client": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "render:pack": "node scripts/render-release.mjs --pack",
+    "render:deploy": "node scripts/render-release.mjs --deploy",
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "sync:instruments": "node scripts/sync-instruments.js",
+    "format": "prettier --write src shared server scripts tests vite.config.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^2.15.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "esbuild": "0.25.12",
+    "prettier": "^3.9.10",
+    "vite": "^6.0.7"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
