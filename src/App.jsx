@@ -9,6 +9,7 @@ import React, {
 import { readRoute, routeUrl } from "../shared/routes.js";
 import { validateWorkspace } from "../shared/workspace.js";
 import CompanyLoading from "./CompanyLoading.jsx";
+import Compare from "./Compare.jsx";
 let companyModule;
 const loadCompanyModule = () => (companyModule ??= import("./Company.jsx"));
 const Company = lazy(loadCompanyModule);
@@ -563,12 +564,17 @@ export default function App() {
 
   const autoLoaded = useRef(false);
   useEffect(() => {
-    if (autoLoaded.current || !catalog.length || !health?.tokenConfigured)
+    if (
+      tab === "Compare" ||
+      autoLoaded.current ||
+      !catalog.length ||
+      !health?.tokenConfigured
+    )
       return;
     autoLoaded.current = true;
     load("quotes");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog, health]);
+  }, [catalog, health, tab]);
 
   const imported = useMemo(
     () => new Map(workspace.fundamentals.map((r) => [r.symbol, r])),
@@ -767,7 +773,14 @@ export default function App() {
 
   const visibleSymbolsKey = visible.map((r) => r.symbol).join(",");
   useEffect(() => {
-    if (!health?.tokenConfigured || !visible.length || company || busy) return;
+    if (
+      !["Screener", "Watchlist"].includes(tab) ||
+      !health?.tokenConfigured ||
+      !visible.length ||
+      company ||
+      busy
+    )
+      return;
     const missingVisible = visible
       .filter(
         (r) =>
@@ -803,7 +816,7 @@ export default function App() {
       setViewportSyncing(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleSymbolsKey, health?.tokenConfigured, company, busy]);
+  }, [visibleSymbolsKey, health?.tokenConfigured, company, busy, tab]);
 
   function run(q = query, clearEasy = false) {
     try {
@@ -963,6 +976,22 @@ export default function App() {
     ]);
   }
 
+  async function fetchQuotes(symbols, signal) {
+    const data = await api(
+      "/api/quotes?symbols=" + encodeURIComponent(symbols.join(",")),
+      signal,
+    );
+    if (signal.aborted) throw signal.reason;
+    setQuotes((q) => ({
+      ...q,
+      ...Object.fromEntries(
+        data.rows.map((r) => [r.symbol, mergeStockData(q[r.symbol], r)]),
+      ),
+    }));
+    setLastQuoteFetch(data.fetchedAt || new Date().toISOString());
+    return data;
+  }
+
   async function load(kind) {
     if (busy || !universe.length) return;
     const c = new AbortController();
@@ -978,23 +1007,10 @@ export default function App() {
         for (let i = 0; i < list.length; i += 100) {
           if (c.signal.aborted) break;
           setProgress(`${Math.min(i + 100, list.length)} / ${list.length}`);
-          const data = await api(
-            "/api/quotes?symbols=" +
-              encodeURIComponent(
-                list
-                  .slice(i, i + 100)
-                  .map((s) => s.symbol)
-                  .join(","),
-              ),
+          const data = await fetchQuotes(
+            list.slice(i, i + 100).map((s) => s.symbol),
             c.signal,
           );
-          setQuotes((q) => ({
-            ...q,
-            ...Object.fromEntries(
-              data.rows.map((r) => [r.symbol, mergeStockData(q[r.symbol], r)]),
-            ),
-          }));
-          setLastQuoteFetch(data.fetchedAt || new Date().toISOString());
           count += data.rows.length;
           missing += data.missing.length;
         }
@@ -1123,10 +1139,54 @@ export default function App() {
   const coverage = screening.evaluated,
     priced = rows.filter((r) => r.price != null).length;
 
-  const selectedRows = selected
+  const selectedRows = [...new Set(selected)]
       .map((s) => allRows.find((r) => r.symbol === s))
       .filter(Boolean),
     stock = allRows.find((s) => s.symbol === company);
+
+  const [compareRefresh, setCompareRefresh] = useState(0);
+  const lastCompareRefresh = useRef(0);
+  const [compareStatus, setCompareStatus] = useState("");
+  const [compareBusy, setCompareBusy] = useState(false);
+  const compareKey =
+    tab === "Compare" && !company && health?.tokenConfigured
+      ? selectedRows
+          .map((s) => s.symbol)
+          .sort()
+          .join(",")
+      : "";
+  useEffect(() => {
+    if (!compareKey) {
+      setCompareStatus("");
+      setCompareBusy(false);
+      return;
+    }
+    const controller = new AbortController();
+    const symbols = compareKey.split(",");
+    const refresh = lastCompareRefresh.current !== compareRefresh;
+    lastCompareRefresh.current = compareRefresh;
+    setCompareBusy(true);
+    setCompareStatus("Updating selected companies…");
+    Promise.allSettled([
+      fetchQuotes(symbols, controller.signal),
+      fetchRatioBatch(symbols, controller.signal, refresh),
+    ]).then((results) => {
+      if (controller.signal.aborted) return;
+      setCompareBusy(false);
+      const failed = results.find((r) => r.status === "rejected");
+      const partial = results.some(
+        (r) => (r.value?.rows?.length ?? r.value?.count ?? 0) < symbols.length,
+      );
+      setCompareStatus(
+        failed
+          ? failed.reason.message
+          : partial
+            ? "Some data could not be refreshed. Earlier values may still be shown."
+            : "",
+      );
+    });
+    return () => controller.abort();
+  }, [compareKey, compareRefresh]);
 
   const companyPeers = useMemo(() => {
     if (!stock) return [];
@@ -1162,7 +1222,11 @@ export default function App() {
 
   return (
     <div className="app">
-      <header>
+      <header
+        className={
+          tab === "Compare" && !company ? "comparison-header" : undefined
+        }
+      >
         <div className="headerinner">
           <button
             className="brand"
@@ -1234,24 +1298,26 @@ export default function App() {
             >
               {workspace.theme === "dark" ? "☀ Light" : "☾ Calm Dark"}
             </button>
-            <button
-              className={`provenance-pill ${health?.tokenConfigured && priced > 0 ? "ok" : ""}`}
-              onClick={() =>
-                health?.tokenConfigured
-                  ? load("quotes")
-                  : setTab("Data & setup")
-              }
-              title={`Quotes retrieved: ${asOfStamp || "time unknown"}. Active-rule coverage: ${screening.evaluated} evaluated, ${screening.notEvaluated.length} not evaluated. Click to refresh quotes.`}
-            >
-              <i />
-              {health?.tokenConfigured
-                ? viewportSyncing
-                  ? "Syncing Visible P/E & ROE…"
-                  : priced > 0
-                    ? "Quotes loaded · see data coverage"
-                    : "Token Ready · Click to Fetch Quotes"
-                : "Setup Needed · Configure Token"}
-            </button>
+            {(tab !== "Compare" || company) && (
+              <button
+                className={`provenance-pill ${health?.tokenConfigured && priced > 0 ? "ok" : ""}`}
+                onClick={() =>
+                  health?.tokenConfigured
+                    ? load("quotes")
+                    : setTab("Data & setup")
+                }
+                title={`Quotes retrieved: ${asOfStamp || "time unknown"}. Active-rule coverage: ${screening.evaluated} evaluated, ${screening.notEvaluated.length} not evaluated. Click to refresh quotes.`}
+              >
+                <i />
+                {health?.tokenConfigured
+                  ? viewportSyncing
+                    ? "Syncing Visible P/E & ROE…"
+                    : priced > 0
+                      ? "Quotes loaded · see data coverage"
+                      : "Token Ready · Click to Fetch Quotes"
+                  : "Setup Needed · Configure Token"}
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -1535,6 +1601,10 @@ export default function App() {
               onBack={() => setCompany(null)}
               watched={workspace.watch.includes(stock.symbol)}
               onWatch={() => watch(stock.symbol)}
+              compared={selected.includes(stock.symbol)}
+              comparisonFull={selected.length >= 4}
+              onCompare={() => compare(stock.symbol)}
+              backLabel={tab === "Compare" ? "Compare" : "Stocks"}
               notes={workspace.notes[stock.symbol] || ""}
               onNote={(v) =>
                 update("notes", (n) => ({ ...n, [stock.symbol]: v }))
@@ -2633,92 +2703,24 @@ export default function App() {
             )}
 
             {tab === "Compare" && (
-              <section className="panel">
-                <div className="sectionhead">
-                  <div>
-                    <p className="eyebrow">SIDE-BY-SIDE BENCHMARKING</p>
-                    <h2>Multi-Company Fundamental Comparison</h2>
-                  </div>
-                  <button
-                    disabled={!selected.length}
-                    onClick={() => setSelected([])}
-                  >
-                    Clear Selection
-                  </button>
-                </div>
-                <p className="muted tiny">
-                  Select up to 4 companies using the checkboxes in the Screener
-                  results table. All figures remain right-aligned with tabular
-                  numerals for rapid comparison.
-                </p>
-                {selectedRows.length ? (
-                  <div className="tablewrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Metric</th>
-                          {selectedRows.map((r) => (
-                            <th key={r.symbol}>
-                              <div
-                                className="actions"
-                                style={{ justifyContent: "flex-end" }}
-                              >
-                                <button
-                                  className="companylink"
-                                  onClick={() => openCompany(r.symbol)}
-                                >
-                                  {r.name} ({r.symbol})
-                                </button>
-                                <button
-                                  aria-label={"Remove " + r.symbol}
-                                  onClick={() => compare(r.symbol)}
-                                >
-                                  ×
-                                </button>
-                              </div>
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {Object.entries(FIELDS).map(([k, [label, u]]) => (
-                          <tr key={k}>
-                            <td>
-                              {label}{" "}
-                              {u && <small className="muted">({u})</small>}
-                            </td>
-                            {selectedRows.map((r) => (
-                              <td className="num-cell" key={r.symbol}>
-                                {fmtCompact(r[k], k)}
-                                <details>
-                                  <summary>Source</summary>
-                                  <pre>
-                                    {JSON.stringify(
-                                      metricProvenance(r, k),
-                                      null,
-                                      2,
-                                    )}
-                                  </pre>
-                                </details>
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="empty">
-                    <h3>Select up to 4 companies to compare side by side</h3>
-                    <button
-                      className="primary"
-                      onClick={() => setTab("Screener")}
-                    >
-                      Browse Screener →
-                    </button>
-                  </div>
-                )}
-              </section>
+              <Compare
+                rows={selectedRows}
+                catalog={catalog}
+                selected={selected}
+                onSelect={setSelected}
+                onToggle={compare}
+                onOpen={openCompany}
+                watch={workspace.watch}
+                recent={workspace.recentTickers}
+                status={compareStatus}
+                busy={compareBusy}
+                mode={mode}
+                onRefresh={
+                  health?.tokenConfigured
+                    ? () => setCompareRefresh((n) => n + 1)
+                    : null
+                }
+              />
             )}
 
             {tab === "Data & setup" && (
@@ -2957,13 +2959,23 @@ export default function App() {
 
         {selected.length > 0 && !company && tab !== "Compare" && (
           <div className="comparebar">
-            <span>
-              {selected.length} of 4 companies selected for comparison
-            </span>
-            <button className="primary" onClick={() => setTab("Compare")}>
-              Compare Side by Side →
-            </button>
-            <button onClick={() => setSelected([])}>Clear</button>
+            <div className="actions">
+              {selected.map((symbol) => (
+                <button
+                  key={symbol}
+                  aria-label={"Remove " + symbol + " from comparison"}
+                  onClick={() => compare(symbol)}
+                >
+                  {symbol} ×
+                </button>
+              ))}
+            </div>
+            <div className="actions">
+              <button onClick={() => setSelected([])}>Clear all</button>
+              <button className="primary" onClick={() => setTab("Compare")}>
+                Compare ({selected.length}/4)
+              </button>
+            </div>
           </div>
         )}
 

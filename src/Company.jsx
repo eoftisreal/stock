@@ -119,6 +119,10 @@ export default function Company({
   onToggleMode,
   onSelectCompany,
   onBack,
+  backLabel,
+  compared,
+  comparisonFull,
+  onCompare,
   watched,
   onWatch,
   notes,
@@ -556,7 +560,7 @@ export default function Company({
     <div className="stock-page">
       <div className="sectionhead stock-topbar">
         <button className="back" onClick={onBack} style={{ margin: 0 }}>
-          ← Stocks{" "}
+          ← {backLabel}{" "}
           <span className="stock-breadcrumb">/ {enrichedStock.symbol}</span>
         </button>
         <div className="actions">
@@ -568,6 +572,17 @@ export default function Company({
             {formatAsOfTime(enrichedStock.quoteRetrievedAt) ||
               "time unavailable"}
           </span>
+          <button
+            onClick={onCompare}
+            aria-pressed={compared}
+            disabled={!compared && comparisonFull}
+          >
+            {compared
+              ? "✓ In comparison"
+              : comparisonFull
+                ? "Comparison full"
+                : "+ Compare"}
+          </button>
           <button
             className={`stock-watch-button ${watched ? "is-watched" : ""}`}
             onClick={onWatch}

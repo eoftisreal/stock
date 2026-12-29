@@ -1,7 +1,7 @@
 // Run after npm run build. Uses an isolated Chrome profile and fixture-only API.
 import express from "express";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { FIELDS } from "../shared/screen.js";
@@ -26,8 +26,8 @@ const retrievedAt = "2026-10-22T04:00:00Z";
 const ratios = (symbol) => ({
   ...ingestProviderRatios(
     [
-      { name: "P/E", company_value: "18.53" },
-      { name: "ROE", company_value: "15" },
+      { name: "P/E", company_value: symbol === "HDFCBANK" ? "21.3" : "18.53" },
+      { name: "ROE", company_value: symbol === "VISL" ? "12.5" : "15" },
       { name: "ROCE", company_value: "18" },
       { name: "P/B", company_value: "2" },
     ],
@@ -76,11 +76,13 @@ app.get("/api/*", async (req, res) => {
     });
   if (req.path === "/api/ratios")
     return res.json({
-      rows: catalog.map((s) => ({
-        symbol: s.symbol,
-        ratios: ratios(s.symbol),
-        retrievedAt,
-      })),
+      rows: catalog
+        .filter((s) => String(req.query.symbols).split(",").includes(s.symbol))
+        .map((s) => ({
+          symbol: s.symbol,
+          ratios: ratios(s.symbol),
+          retrievedAt,
+        })),
       missing: [],
     });
   if (req.path.includes("/history/")) {
@@ -278,6 +280,84 @@ try {
   assert.ok(
     dimensions.document <= dimensions.width,
     "Screener document overflows at narrow width",
+  );
+  await send("Page.addScriptToEvaluateOnNewDocument", {
+    source:
+      "localStorage.removeItem('stockscope.ratios.v6');localStorage.removeItem('stockscope.quotes.v5');",
+  });
+  await send("Page.navigate", {
+    url: base + "/compare?symbols=RELIANCE,VISL&scope=watch",
+  });
+  await waitFor(
+    "document.querySelector('[data-field=roe] .below-base')?.textContent === '−2.5 pp'",
+  );
+  const checkCompare = async (size) => {
+    const dim = await measure();
+    assert.ok(
+      dim.document <= dim.width,
+      "Comparison page overflows at " + size,
+    );
+    if (process.env.UI_SCREENSHOTS) {
+      const shot = await send("Page.captureScreenshot", { format: "png" });
+      await writeFile(
+        ".preview/compare-" + size + ".png",
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+  };
+  await checkCompare("mobile");
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1348,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await evaluate(`(() => {
+    const el = document.querySelector(".compare-search input");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "hdfc");
+    el.dispatchEvent(new Event("input",{bubbles:true}));
+  })()`);
+  await waitFor("!!document.querySelector('.compare-options [role=option]')");
+  await evaluate(
+    "document.querySelector('.compare-options [role=option]').click()",
+  );
+  await waitFor(
+    "document.querySelector('[data-field=pe] .above-base')?.textContent==='+2.77'",
+  );
+  await checkCompare("desktop");
+  await evaluate(`(() => {
+    const el=document.querySelector(".compare-tools select");
+    el.value="VISL"; el.dispatchEvent(new Event("change",{bubbles:true}));
+  })()`);
+  await waitFor(
+    "document.querySelector('[data-field=roe] .above-base')?.textContent==='+2.5 pp'",
+  );
+  await evaluate("document.querySelector('.compare-tools input').click()");
+  await waitFor(
+    "!document.querySelector('[data-field=pb]') && !!document.querySelector('[data-field=roe]')",
+  );
+  await evaluate(
+    "document.querySelectorAll('.compare-tools input')[1].click()",
+  );
+  await waitFor(
+    "document.querySelector('.compare-source')?.innerText.includes('Upstox')",
+  );
+  await evaluate("document.querySelector('.compare-source summary').click()");
+  await waitFor(
+    "document.querySelector('.compare-source details[open] pre')?.textContent.includes('providerRecord')",
+  );
+  await evaluate("document.querySelectorAll('.mode-toggle button')[1].click()");
+  await waitFor(
+    "document.querySelector('.comparison')?.dataset.mode === 'pro'",
+  );
+  await evaluate(
+    "document.querySelector('[aria-label=\"Remove VISL\"]').click()",
+  );
+  await waitFor(
+    "document.querySelectorAll('.compare-name').length===2 && !location.search.includes('VISL')",
+  );
+  console.log(
+    "Comparison: direct link, picker, baseline, differences, sources and removal passed",
   );
   console.log("UI checks passed (fixture data; no live provider calls).");
 } finally {

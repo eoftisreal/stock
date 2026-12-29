@@ -1,0 +1,386 @@
+.comparison.panel {
+  padding: 0;
+  --base: color-mix(in srgb, var(--brand-blue) 6%, var(--panel-bg));
+  --ink: color-mix(in srgb, var(--brand-blue) 68%, var(--text-primary));
+}
+.compare-top,
+.compare-tools {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+}
+.compare-top {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line-subtle);
+}
+.compare-top h2 {
+  margin: 0 0 3px;
+  font-size: 22px;
+  letter-spacing: -0.6px;
+}
+.compare-top .muted,
+.compare-note {
+  font-size: 12px;
+}
+.compare-top .actions {
+  max-width: 100%;
+  flex: 1;
+  justify-content: flex-end;
+  min-width: min(100%, 460px);
+}
+.compare-search {
+  position: relative;
+  width: min(285px, 100%);
+}
+.compare-search input {
+  width: 100%;
+}
+.compare-options {
+  position: absolute;
+  top: calc(100% + 4px);
+  z-index: 10;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel-bg);
+  box-shadow: 0 8px 24px #0e1e3d1f;
+  font-size: 13px;
+}
+.compare-options [role="option"],
+.compare-options p {
+  padding: 10px 14px;
+  cursor: pointer;
+}
+.compare-options b {
+  display: block;
+  font-size: 12px;
+}
+.compare-options [aria-selected="true"],
+.compare-options [role="option"]:hover {
+  background: var(--brand-blue-soft);
+}
+.compare-start {
+  padding: 36px 22px;
+  text-align: center;
+}
+.compare-start b {
+  font-size: 17px;
+}
+.compare-start p {
+  color: var(--muted);
+  margin: 6px 0 18px;
+}
+.compare-start .actions {
+  justify-content: center;
+}
+.compare-tools {
+  padding-block: 12px 6px;
+  gap: 20px;
+}
+.compare-tools label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.compare-tools input {
+  margin: 0;
+}
+.compare-tools select {
+  padding: 6px 10px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.compare-note {
+  color: var(--muted);
+  padding: 4px 22px 14px;
+}
+.compare-note:empty {
+  padding-top: 0;
+}
+.comparison .compare-scroll {
+  max-height: 72vh;
+  overflow: auto;
+  border-radius: 0 0 10px 10px;
+}
+.comparison table {
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: normal;
+  table-layout: fixed;
+  min-width: var(--compare-width);
+}
+.comparison th,
+.comparison td {
+  padding: 9px 18px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.comparison thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--panel-bg);
+  vertical-align: bottom;
+}
+.comparison tr > :nth-child(2) {
+  background: var(--base);
+}
+.comparison tr > th:first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  width: 218px;
+  z-index: 2;
+  text-align: left;
+  background: var(--panel-bg);
+  border-right: 1px solid var(--line-subtle);
+}
+.comparison thead tr > th:first-child {
+  z-index: 5;
+}
+.comparison tbody th {
+  border-top: 0;
+  border-color: var(--line-subtle);
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--panel-bg);
+  vertical-align: middle;
+}
+.comparison .metric-heading th {
+  background: var(--panel-subtle);
+  padding-block: 7px;
+  text-align: left;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.metric-heading span {
+  position: sticky;
+  left: 12px;
+}
+.comparison tbody tr[data-field]:hover > * {
+  box-shadow: inset 0 0 0 1000px #6497ca10;
+}
+.compare-heading,
+.compare-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px 9px;
+}
+.comparison .compare-name {
+  color: var(--ink);
+  font-size: 16px;
+  white-space: normal;
+  letter-spacing: -0.3px;
+}
+.compare-name:hover {
+  text-decoration: underline;
+}
+.comparison .compare-remove {
+  font-size: 18px;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  border-radius: 50%;
+  border: 1px solid var(--line-subtle);
+}
+.comparison thead small {
+  font-size: 12px;
+  margin: 3px 0;
+  font-weight: 400;
+}
+.compare-caption {
+  color: var(--ink);
+  font-size: 11px;
+}
+.compare-amount {
+  min-height: 28px;
+}
+.compare-amount strong {
+  font-weight: 600;
+}
+.compare-amount small {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.above-base {
+  background: var(--brand-blue-soft);
+  color: var(--ink);
+}
+.below-base {
+  background: color-mix(in srgb, #9961ec 13%, var(--panel-bg));
+  color: color-mix(in srgb, #9655da 60%, var(--text-primary));
+}
+.same-value {
+  color: var(--muted);
+  background: var(--panel-subtle);
+}
+.compare-flag {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.compare-source {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.compare-source a {
+  color: var(--ink);
+}
+.compare-source summary {
+  cursor: pointer;
+  color: var(--ink);
+  margin-top: 5px;
+}
+.compare-source pre {
+  max-width: 100%;
+  max-height: 200px;
+  overflow: auto;
+  text-align: left;
+  background: var(--panel-subtle);
+  color: var(--text-primary);
+  padding: 8px;
+}
+.comparison[data-mode="pro"] tbody td,
+.comparison[data-mode="pro"] tbody th {
+  height: 34px;
+  padding-block: 4px;
+  font-size: 12px;
+}
+.comparison[data-mode="pro"] .compare-amount {
+  min-height: 24px;
+}
+@media (max-width: 960px) {
+  .comparison-header .headerinner {
+    padding-block: 6px 0;
+    gap: 2px 8px;
+    justify-content: space-between;
+  }
+  .comparison-header .edition {
+    display: none;
+  }
+  .comparison-header .header-controls {
+    gap: 4px;
+  }
+  .comparison-header .header-controls button {
+    padding-inline: 7px;
+  }
+  .comparison-header .headerinner nav {
+    flex: 0 0 100%;
+    order: 3;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 0;
+  }
+  .comparison-header .headerinner nav button {
+    padding: 7px;
+    font-size: 12px;
+  }
+  .comparison-header .headerinner nav small {
+    display: none;
+  }
+  .comparison-header + main {
+    padding-top: 12px;
+  }
+}
+@media (max-width: 720px) {
+  .compare-top,
+  .compare-tools {
+    padding: 14px;
+    gap: 12px;
+  }
+  .compare-top .actions,
+  .compare-search {
+    width: 100%;
+  }
+  .compare-top .actions {
+    justify-content: flex-start;
+  }
+  .compare-top > div:first-child {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .compare-top h2 {
+    font-size: 18px;
+    margin: 0;
+  }
+  .compare-top .muted {
+    font-size: 11px;
+  }
+  .compare-search {
+    flex: 1;
+    min-width: 155px;
+  }
+  .compare-search input,
+  .compare-top .actions button {
+    font-size: 12px;
+    padding: 7px 8px;
+  }
+  .compare-options {
+    width: min(290px, calc(100vw - 72px));
+  }
+  .compare-tools label {
+    font-size: 12px;
+  }
+  .comparison .compare-search input {
+    height: 34px;
+  }
+  .compare-note {
+    padding-inline: 14px;
+  }
+  .comparison tr > th:first-child:not([colspan]) {
+    width: 108px;
+  }
+  .comparison td,
+  .comparison th {
+    padding: 8px 7px;
+  }
+  .comparison tbody th,
+  .comparison thead small {
+    font-size: 11.5px;
+  }
+  .comparison .compare-name {
+    font-size: 13px;
+  }
+  .comparison .compare-remove {
+    border: 0;
+  }
+  .comparison .compare-tools input[type="checkbox"] {
+    min-height: 16px;
+  }
+  .comparison table {
+    font-size: 12px;
+    min-width: var(--compare-mobile);
+  }
+  .compare-heading {
+    gap: 3px;
+  }
+  .compare-amount {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .compare-amount small {
+    white-space: normal;
+    font-size: 11px;
+    padding: 2px 5px;
+  }
+  .comparison .compare-scroll {
+    max-height: 63vh;
+  }
+}

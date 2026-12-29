@@ -2,6 +2,12 @@
 
 An Indian-equity fundamental screening and single-security conviction workspace built on a progressive disclosure architecture, Plain-English narrative ratio translators, and WCAG 2.2 AA+ ergonomic financial tables.
 
+## Compare companies
+
+Open **Compare** and search by ticker or company name, or select up to four companies from the screener, watchlist or company pages. The first selection is the baseline. Change **Compare against** to move another company into the first column. A direct comparison link loads the selected symbols independently of the screener filters.
+
+Signed figures show the difference from the baseline. For example, an ROE of 18% against 15% shows +3 percentage points (pp). The colors distinguish higher and lower values. **Differences only** hides rows without a measurable gap. Missing, unsuitable and flagged values do not produce a gap. Conflicting recorded reporting periods, bases, units or quote dates also suppress the difference. Undisclosed periods can still differ, so check **Show sources & dates** and expand **Raw source record** to inspect the original inputs.
+
 ## Deploy to Render
 
 One [Render Web Service](https://render.com/docs/web-services) serves the React build and the Express API at the same HTTPS address. The included [Blueprint](https://render.com/docs/blueprint-spec) uses the free plan and Node.js 24.
