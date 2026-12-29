@@ -20,5 +20,5 @@ Open http://127.0.0.1:3001
 
 RENDER
 See "Deploy to Render" in README.md. Use New > Blueprint with render.yaml
-in your Git repository root. Enter APP_PASSWORD and UPSTOX_ACCESS_TOKEN
-on Render. Sign in with username stockscope and your APP_PASSWORD.
+in your Git repository root. Set UPSTOX_ACCESS_TOKEN on Render.
+The site opens without a login. Visitors share your Upstox quota.

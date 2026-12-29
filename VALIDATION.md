@@ -19,7 +19,7 @@ Updated 22 October 2026. Replaces earlier unsupported browser and WCAG verificat
 - Company, screen and comparison URLs preserve filters and selections. New destinations start at the top; Back restores stored scroll position. Chart series, returns and indicators use one request context; superseded responses cannot populate a newer range.
 - Guided strategies start with four choices, with more on demand. Supporting report findings/checklists are expandable. Tables retain company identity during horizontal scrolling. Modal focus trapping/restoration, focus outlines, touch-target CSS and dynamic announcements were added.
 - Imports validate provenance, basis, explicit unit conflicts, numeric types, duplicates and malformed input before commit. Preview explains units/replacement. Undo restores the prior imported dataset. Backups retain screens, notes, watchlists, comparison selections and imported attribution. Browser-local storage limitations are explained.
-- Backend remains bound to loopback. Host/Origin checks reject remote browser callers; per-IP requests are bounded to 600/minute; JSON bodies are bounded. Credentials remain server-side. This is a local application boundary, not public multi-user authentication.
+- Local development binds to loopback. On Render, pages and API routes are public at the assigned hostname. The server checks browser origins, limits each IP to 600 API requests per minute and keeps the Upstox token server-side. Visitors share the Upstox quota.
 
 ## Automated verification
 

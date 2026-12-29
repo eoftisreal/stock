@@ -1,5 +1,4 @@
 import express from "express";
-import { timingSafeEqual } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import {
   ingestProviderRatios,
@@ -36,37 +35,21 @@ const hasClient = existsSync(distIndex);
 
 if (onRender) {
   const hostname = process.env.RENDER_EXTERNAL_HOSTNAME?.toLowerCase();
-  const password = process.env.APP_PASSWORD;
   if (!hostname) throw Error("Render did not provide RENDER_EXTERNAL_HOSTNAME.");
-  if (!password?.trim() || password === TOKEN)
-    throw Error("Set APP_PASSWORD on Render to a separate private password.");
   if (!hasClient && process.env.NODE_ENV !== "test")
     throw Error("Missing dist/index.html. Run npm run build before starting.");
 
-  // Render probes this route without credentials. Keep diagnostics private.
   app.get("/healthz", (_req, res) => {
     if (process.env.STOCKSCOPE_RELEASE)
       res.set("X-StockScope-Release", process.env.STOCKSCOPE_RELEASE);
     res.sendStatus(200);
   });
   app.set("trust proxy", 1);
-  const expected = Buffer.from(
-    "Basic " + Buffer.from("stockscope:" + password).toString("base64"),
-  );
   app.use((req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     res.set("X-Frame-Options", "DENY");
     if (req.headers.host?.toLowerCase() !== hostname)
       return res.sendStatus(403);
-    const provided = Buffer.from(req.headers.authorization || "");
-    if (
-      provided.length !== expected.length ||
-      !timingSafeEqual(provided, expected)
-    )
-      return res
-        .set("WWW-Authenticate", 'Basic realm="StockScope", charset="UTF-8"')
-        .status(401)
-        .send("Sign in to StockScope.");
     next();
   });
 }

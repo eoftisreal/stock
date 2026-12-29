@@ -8,13 +8,13 @@ One [Render Web Service](https://render.com/docs/web-services) serves the React 
 
 1. If you already use StockScope locally, open **Data & setup** and select **Export Full Workspace Backup**. Keep that file private.
 2. Push the project to a private Git repository with `render.yaml`, `package.json` and `package-lock.json` in the repository root. Include `data/instruments.json`. Keep `.env`, backups, ZIPs, logs, `node_modules`, `dist`, and generated caches out of Git.
-3. In the [Render dashboard](https://dashboard.render.com/), select **New → Blueprint** and connect the repository. Supply both secrets when prompted. Set `APP_PASSWORD` to a strong, unique password for this site and `UPSTOX_ACCESS_TOKEN` to your Upstox token. Use different values. Leave the port and hostname to Render.
-4. Deploy and open the service's HTTPS `.onrender.com` URL. Sign in with username `stockscope` and the password you chose. This setup accepts only the assigned Render hostname. The password prompt applies only on Render.
+3. In the [Render dashboard](https://dashboard.render.com/), select **New → Blueprint** and connect the repository. Set `UPSTOX_ACCESS_TOKEN` to your Upstox token when prompted. Leave the port and hostname to Render.
+4. Deploy and open the service's HTTPS `.onrender.com` URL. The site opens without a login. Anyone with the URL can request market data and use your Upstox quota. The token stays on the server.
 5. In **Data & setup**, select **Test API Access** to check the live feed. Use **Restore Workspace JSON** to bring over your backup. Watchlists, notes and saved screens stay in the browser for each site address.
 
 When the token expires, update `UPSTOX_ACCESS_TOKEN` under **Environment** for the service and redeploy. The public `/healthz` check confirms the app started independently of Upstox access. [Free services](https://render.com/docs/free) sleep when idle and can lose the temporary ratio cache on restart. The app repopulates it on demand.
 
-For manual Web Service setup, use `npm ci --include=dev && npm run build` to build, `npm start` to start, and `/healthz` for health checks. Copy the environment settings from `render.yaml`, including both private values.
+For manual Web Service setup, use `npm ci --include=dev && npm run build` to build, `npm start` to start, and `/healthz` for health checks. Copy the environment settings from `render.yaml` and enter your Upstox token in Render.
 
 ## Key Architectural & UX Enhancements in v4.0
 
