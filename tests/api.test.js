@@ -115,6 +115,54 @@ test("batched V3 quotes map by instrument key and identify missing stocks", asyn
   assert.equal(r.rows[0].change, 20);
   assert.deepEqual(r.missing, ["TCS"]);
 });
+test("market overview returns index quotes and the active near-month crude oil future", async () => {
+  const expiry = Date.now() + 30 * 86400000;
+  handler = async (url) => {
+    const requestUrl = new URL(url);
+    if (requestUrl.pathname === "/v2/instruments/search") {
+      assert.equal(requestUrl.searchParams.get("query"), "CRUDEOIL");
+      assert.equal(requestUrl.searchParams.get("exchanges"), "MCX");
+      assert.equal(requestUrl.searchParams.get("expiry"), "near_month");
+      return response([
+        {
+          segment: "MCX_FO",
+          trading_symbol: "CRUDEOIL FUT",
+          instrument_key: "MCX_FO|520702",
+          expiry,
+        },
+      ]);
+    }
+    assert.equal(requestUrl.pathname, "/v3/market-quote/quotes");
+    return response(
+      Object.fromEntries(
+        [
+          ["NSE_INDEX|Nifty 50", 22000, 20000],
+          ["BSE_INDEX|SENSEX", 72000, 70000],
+          ["NSE_INDEX|Nifty Bank", 48000, 49000],
+          ["MCX_FO|520702", 5000, 5100],
+        ].map(([instrument_token, last_price, prev_close_price]) => [
+          instrument_token,
+          { instrument_token, last_price, prev_close_price },
+        ]),
+      ),
+    );
+  };
+  const marketResponse = await fetch(base + "/api/market-overview");
+  assert.equal(
+    marketResponse.status,
+    200,
+    await marketResponse.clone().text(),
+  );
+  const result = await marketResponse.json();
+  assert.deepEqual(
+    result.rows.map(({ id }) => id),
+    ["nifty-50", "sensex", "nifty-bank", "crude-oil"],
+  );
+  assert.equal(result.rows[0].price, 22000);
+  assert.equal(result.rows[0].change, 10);
+  assert.equal(result.rows[3].unit, "₹/bbl");
+  assert.ok(result.rows[3].change < 0);
+});
 test("batched concurrent /api/ratios fetches P/E and ROE for multiple symbols in parallel", async () => {
   marketCapHandler = (url) => {
     const symbol = String(url).includes("RELIANCE") ? "RELIANCE" : "INFY";

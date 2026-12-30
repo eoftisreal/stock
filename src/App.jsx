@@ -49,6 +49,13 @@ const STARTER = [
   "WIPRO",
 ];
 
+const MARKET_OVERVIEW = [
+  { id: "nifty-50", label: "NIFTY 50", unit: "pts" },
+  { id: "sensex", label: "SENSEX", unit: "pts" },
+  { id: "nifty-bank", label: "NIFTY BANK", unit: "pts" },
+  { id: "crude-oil", label: "CRUDE OIL", unit: "₹/bbl" },
+];
+
 const DEFAULT_COLUMNS = ["price", "change", "marketCap", "pe", "roe"];
 const coreRatios = ["marketCap", "pe", "roe"];
 const quoteFields = new Set(["price", "change", "volume", "high52", "low52"]);
@@ -332,7 +339,7 @@ export default function App() {
       }
     }),
     [queryError, setQueryError] = useState(""),
-    [sort, setSort] = useState({ key: "volume", asc: false }),
+    [sort, setSort] = useState({ key: "marketCap", asc: false }),
     [page, setPage] = useState(1),
     [selected, setSelected] = useState(
       initialRoute.selected.length
@@ -362,6 +369,10 @@ export default function App() {
     [stagedPreview, setStagedPreview] = useState(null),
     [wizardStep, setWizardStep] = useState(1),
     [previousFundamentals, setPreviousFundamentals] = useState(null);
+  const [marketOverview, setMarketOverview] = useState([]);
+  const [marketOverviewLoading, setMarketOverviewLoading] = useState(false);
+  const [marketOverviewError, setMarketOverviewError] = useState("");
+  const [marketOverviewRefresh, setMarketOverviewRefresh] = useState(0);
 
   const task = useRef(null);
   const cmdInputRef = useRef(null);
@@ -567,6 +578,24 @@ export default function App() {
       task.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (!health?.tokenConfigured) return;
+    const c = new AbortController();
+    setMarketOverviewLoading(true);
+    setMarketOverviewError("");
+    api("/api/market-overview", c.signal)
+      .then((data) => {
+        if (!c.signal.aborted) setMarketOverview(data.rows);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setMarketOverviewError(e.message);
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setMarketOverviewLoading(false);
+      });
+    return () => c.abort();
+  }, [health?.tokenConfigured, marketOverviewRefresh]);
 
   const autoLoaded = useRef(false);
   useEffect(() => {
@@ -1741,6 +1770,78 @@ export default function App() {
                       ))}
                     </div>
                   </div>
+                  <section
+                    className="market-overview"
+                    aria-label="Market indices and commodities"
+                  >
+                    <div className="market-overview-heading">
+                      <span className="starter-label">Market overview</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMarketOverviewRefresh((refresh) => refresh + 1)
+                        }
+                        disabled={
+                          marketOverviewLoading || !health?.tokenConfigured
+                        }
+                        aria-label="Refresh market overview"
+                      >
+                        {marketOverviewLoading ? "Loading…" : "↻ Refresh"}
+                      </button>
+                    </div>
+                    <div className="market-overview-cards">
+                      {MARKET_OVERVIEW.map((instrument) => {
+                        const quote = marketOverview.find(
+                          (row) => row.id === instrument.id,
+                        );
+                        const unavailable =
+                          quote?.error ||
+                          (marketOverviewLoading
+                            ? "Loading live quote…"
+                            : !health?.tokenConfigured
+                              ? "Configure Upstox access to load quotes"
+                              : marketOverviewError || "Quote unavailable");
+                        return (
+                          <div
+                            className="market-overview-card"
+                            key={instrument.id}
+                          >
+                            <span>{instrument.label}</span>
+                            <strong>
+                              {typeof quote?.price === "number"
+                                ? instrument.unit === "₹/bbl"
+                                  ? `₹${fmt(quote.price)}`
+                                  : fmt(quote.price)
+                                : "—"}
+                            </strong>
+                            <small>
+                              {typeof quote?.change === "number" ? (
+                                <span
+                                  className={
+                                    quote.change > 0
+                                      ? "positive"
+                                      : quote.change < 0
+                                        ? "negative"
+                                        : ""
+                                  }
+                                >
+                                  {fmtDelta(quote.change)}
+                                  {instrument.unit === "₹/bbl" ? " · /bbl" : " · pts"}
+                                </span>
+                              ) : (
+                                unavailable
+                              )}
+                            </small>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {marketOverviewError && marketOverview.length > 0 && (
+                      <p className="market-overview-error" role="alert">
+                        Refresh failed: {marketOverviewError}
+                      </p>
+                    )}
+                  </section>
                 </section>
 
                 {/* Top-Level 4-Card KPI Summary */}

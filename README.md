@@ -43,7 +43,7 @@ For manual Web Service setup, use `npm ci --include=dev && npm run build` to bui
 
 Company market capitalization (₹ crore), dividend yield (%), and latest quarterly promoter holding (%) load alongside ratios from public Screener.in company pages. Values are cached with the fundamentals for up to 24 hours. Reported zero dividends remain 0%; missing promoter rows or latest-quarter values remain unavailable. Source details appear in the company view, including the promoter reporting quarter. The source must be reachable from the server. Missing or blocked responses leave the value unavailable while preserving Upstox ratios; CSV/JSON imports remain available for missing coverage. Upstox profile sector market cap is never substituted for company market cap.
 
-The main page starts with the results table and filters. Use **Custom filter** to open the optional builder.
+The main results table defaults to available company market capitalization, highest first; instruments without a market-cap value stay below ranked results. The market overview shows live NIFTY 50, SENSEX, NIFTY BANK and the active near-month MCX Crude Oil future from Upstox. Use **Custom filter** to open the optional builder.
 
 Company charts support 5D through 20Y, with daily, weekly and monthly candles. Daily history is fetched in chunks within the provider's per-request limit; the chart shows the actual available dates for newer listings. The ratio matrix shows its coverage count and a refresh action. Missing upstream ratios can load from published company-page ratios and explicit income/balance-sheet rows, with source, reporting period and basis shown on sourced fields. Unpublished metrics remain unavailable.
 

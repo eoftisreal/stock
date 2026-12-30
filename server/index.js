@@ -458,6 +458,48 @@ function quotePath(key) {
   return url.pathname + url.search;
 }
 
+async function findNearMonthCrudeOil() {
+  const url = new URL("/v2/instruments/search", API_ORIGIN);
+  url.searchParams.set("query", "CRUDEOIL");
+  url.searchParams.set("exchanges", "MCX");
+  url.searchParams.set("segments", "FO");
+  url.searchParams.set("instrument_types", "FUT");
+  url.searchParams.set("expiry", "near_month");
+  url.searchParams.set("page_number", "1");
+  url.searchParams.set("records", "30");
+  const result = await upstoxGet(url.pathname + url.search);
+  const today = dateIST(new Date());
+  const expiryDate = (expiry) => {
+    if (typeof expiry === "string" && /^\d{4}-\d{2}-\d{2}$/.test(expiry))
+      return expiry;
+    const timestamp = Number(expiry);
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+    const date = new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp);
+    return Number.isFinite(date.getTime()) ? dateIST(date) : null;
+  };
+  const contracts = Array.isArray(result)
+    ? result
+        .filter(
+          (item) =>
+            item?.segment === "MCX_FO" &&
+            /^CRUDEOIL(?:\s|$)/i.test(item.trading_symbol || "") &&
+            /^MCX_FO\|\d+$/.test(item.instrument_key || "") &&
+            expiryDate(item.expiry) >= today,
+        )
+        .sort(
+          (a, b) =>
+            expiryDate(a.expiry).localeCompare(expiryDate(b.expiry)),
+        )
+    : [];
+  if (!contracts.length)
+    throw new ApiError(
+      "Upstox did not return an active near-month MCX Crude Oil future.",
+      502,
+      "CRUDE_OIL_NOT_FOUND",
+    );
+  return contracts[0];
+}
+
 function historyPath(key, unit = "days", days = 180, now = new Date()) {
   if (!["days", "weeks", "months"].includes(unit))
     throw new ApiError(
@@ -557,6 +599,74 @@ app.get("/api/quotes", async (req, res, next) => {
       else missing.push(stock.symbol);
     }
     res.json({ rows, missing, fetchedAt: new Date().toISOString() });
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.get("/api/market-overview", async (_req, res, next) => {
+  try {
+    const crudeOil = await findNearMonthCrudeOil();
+    const instruments = [
+      {
+        id: "nifty-50",
+        label: "NIFTY 50",
+        key: "NSE_INDEX|Nifty 50",
+        unit: "pts",
+      },
+      {
+        id: "sensex",
+        label: "SENSEX",
+        key: "BSE_INDEX|SENSEX",
+        unit: "pts",
+      },
+      {
+        id: "nifty-bank",
+        label: "NIFTY BANK",
+        key: "NSE_INDEX|Nifty Bank",
+        unit: "pts",
+      },
+      {
+        id: "crude-oil",
+        label: "CRUDE OIL",
+        key: crudeOil.instrument_key,
+        unit: "₹/bbl",
+      },
+    ];
+    const data = await upstoxGet(
+      quotePath(instruments.map((instrument) => instrument.key).join(",")),
+    );
+    const quotes = Object.values(data);
+    const rows = instruments.map((instrument) => {
+      const quote = quotes.find(
+        (item) =>
+          item?.instrument_token === instrument.key ||
+          item?.symbol === instrument.label,
+      );
+      if (!quote)
+        return {
+          id: instrument.id,
+          label: instrument.label,
+          unit: instrument.unit,
+          error: "Upstox did not return a quote for this instrument.",
+        };
+      const price = Number(quote.last_price);
+      const previousClose = Number(quote.prev_close_price);
+      return {
+        id: instrument.id,
+        label: instrument.label,
+        unit: instrument.unit,
+        price: Number.isFinite(price) ? price : null,
+        change:
+          Number.isFinite(price) &&
+          Number.isFinite(previousClose) &&
+          previousClose > 0
+            ? ((price - previousClose) / previousClose) * 100
+            : null,
+        quoteTime: quote.timestamp ?? quote.last_trade_time ?? null,
+      };
+    });
+    res.json({ rows, fetchedAt: new Date().toISOString() });
   } catch (e) {
     next(e);
   }
