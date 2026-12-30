@@ -102,8 +102,7 @@ test("batched V3 quotes map by instrument key and identify missing stocks", asyn
     assert.ok(String(url).includes("instrument_key="));
     assert.equal(opts.headers.Authorization, "Bearer TEST_FIXTURE_TOKEN");
     return response({
-      "NSE_EQ:RELIANCE": {
-        instrument_token: "NSE_EQ|INE002A01018",
+      "NSE_EQ:INE002A01018": {
         last_price: 120,
         prev_close_price: 100,
       },
@@ -141,8 +140,8 @@ test("market overview returns index quotes and the active near-month crude oil f
           ["NSE_INDEX|Nifty Bank", 48000, 49000],
           ["MCX_FO|520702", 5000, 5100],
         ].map(([instrument_token, last_price, prev_close_price]) => [
-          instrument_token,
-          { instrument_token, last_price, prev_close_price },
+          instrument_token.replace("|", ":"),
+          { last_price, prev_close_price },
         ]),
       ),
     );

@@ -458,6 +458,16 @@ function quotePath(key) {
   return url.pathname + url.search;
 }
 
+function quoteForInstrument(data, instrumentKey) {
+  const responseKey = instrumentKey.replace("|", ":");
+  return (
+    data?.[responseKey] ??
+    Object.values(data || {}).find(
+      (quote) => quote?.instrument_token === instrumentKey,
+    )
+  );
+}
+
 async function findNearMonthCrudeOil() {
   const url = new URL("/v2/instruments/search", API_ORIGIN);
   url.searchParams.set("query", "CRUDEOIL");
@@ -522,9 +532,9 @@ function historyPath(key, unit = "days", days = 180, now = new Date()) {
 
 async function fetchQuote(stock) {
   const data = await upstoxGet(quotePath(stock.key));
-  const quote = Object.values(data).find(
-    (q) => q?.instrument_token === stock.key || q?.symbol === stock.symbol,
-  );
+  const quote =
+    quoteForInstrument(data, stock.key) ||
+    Object.values(data).find((q) => q?.symbol === stock.symbol);
   if (!quote)
     throw new ApiError(
       "Upstox did not return a matching quote for this instrument.",
@@ -590,11 +600,10 @@ app.get("/api/quotes", async (req, res, next) => {
     const data = await upstoxGet(
       quotePath(requested.map((s) => s.key).join(",")),
     );
-    const values = Object.values(data),
-      rows = [],
+    const rows = [],
       missing = [];
     for (const stock of requested) {
-      const q = values.find((q) => q?.instrument_token === stock.key);
+      const q = quoteForInstrument(data, stock.key);
       if (q) rows.push(normalizeQuote(stock, q));
       else missing.push(stock.symbol);
     }
@@ -636,13 +645,10 @@ app.get("/api/market-overview", async (_req, res, next) => {
     const data = await upstoxGet(
       quotePath(instruments.map((instrument) => instrument.key).join(",")),
     );
-    const quotes = Object.values(data);
     const rows = instruments.map((instrument) => {
-      const quote = quotes.find(
-        (item) =>
-          item?.instrument_token === instrument.key ||
-          item?.symbol === instrument.label,
-      );
+      const quote =
+        quoteForInstrument(data, instrument.key) ||
+        Object.values(data).find((item) => item?.symbol === instrument.label);
       if (!quote)
         return {
           id: instrument.id,
