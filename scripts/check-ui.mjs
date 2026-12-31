@@ -20,7 +20,12 @@ const catalog = [
     name: "Vedanta Iron and Steel",
     key: "NSE_EQ|INE1CLE01013",
   },
-  { symbol: "HDFCBANK", name: "HDFC Bank", key: "NSE_EQ|INE040A01034" },
+  {
+    symbol: "HDFCBANK",
+    name: "HDFC Bank",
+    key: "NSE_EQ|INE040A01034",
+    marketCap: 60000,
+  },
   {
     symbol: "TATAGOLD",
     name: "TATAAML-TATAGOLD",
@@ -104,7 +109,9 @@ app.get("/api/*", async (req, res) => {
             marketCap:
               ["VISL", "RELIANCE"].includes(s.symbol) && !req.query.refresh
                 ? null
-                : 12345,
+                : s.symbol === "HDFCBANK"
+                  ? 60000
+                  : 12345,
             supplementalVersion:
               s.symbol === "RELIANCE" && !req.query.refresh ? undefined : 3,
           },
@@ -248,6 +255,17 @@ try {
     ),
   );
   await waitFor("!!document.querySelector('.page-coverage button')");
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.results tbody .companylink').textContent",
+    ),
+    "HDFC Bank",
+  );
+  assert.ok(
+    await evaluate(
+      "document.querySelector('.results thead [aria-sort=descending]')?.textContent.includes('Market capitalization')",
+    ),
+  );
   assert.ok(
     ratioRequests.some(
       (req) => req.refresh === "1" && req.symbols === "RELIANCE",

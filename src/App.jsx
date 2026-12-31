@@ -842,7 +842,10 @@ export default function App() {
     return { count: 0, missing: 0 };
   }
 
-  const visibleSymbolsKey = visible.map((r) => r.symbol).join(",");
+  const visibleSymbolsKey = visible
+    .map((r) => r.symbol)
+    .sort()
+    .join(",");
   const viewportSyncing = pendingRatios.length > 0;
   const missingPage = visible.filter(needsCoreData);
   const visibleFunds = visible.filter(isFund).length;
@@ -1018,7 +1021,11 @@ export default function App() {
   }
 
   function sortBy(key) {
-    setSort((s) => ({ key, asc: s.key === key ? !s.asc : true }));
+    setSort((s) => ({
+      key,
+      asc: s.key === key ? !s.asc : key !== "marketCap",
+    }));
+    setPage(1);
   }
 
   const QUICK = [
@@ -1055,7 +1062,7 @@ export default function App() {
     setCapBucket(p.capBucket || "all");
     setSearch(p.search || "");
     if (p.scope) setScope(p.scope);
-    if (p.sort) setSort(p.sort);
+    setSort(p.sort || { key: "marketCap", asc: false });
   }
 
   function openCompany(symbol) {
@@ -2500,6 +2507,20 @@ export default function App() {
                       {/* Quick Session Chips */}
                       <div className="datarow">
                         <div className="starter-group">
+                          <button
+                            className={
+                              sort.key === "marketCap" && !sort.asc
+                                ? "chip active"
+                                : "chip"
+                            }
+                            aria-pressed={sort.key === "marketCap" && !sort.asc}
+                            onClick={() => {
+                              setSort({ key: "marketCap", asc: false });
+                              setPage(1);
+                            }}
+                          >
+                            Market cap ↓
+                          </button>
                           {QUICK.map((c) => (
                             <button
                               key={c[0]}
@@ -2561,6 +2582,18 @@ export default function App() {
                           Data coverage: {screening.evaluated} /{" "}
                           {screeningPopulation.length} fully evaluated
                         </summary>
+                        {catalog.some((r) => r.marketCapAsOf) && (
+                          <p>
+                            {rows
+                              .filter((r) => !isFund(r) && r.marketCap > 0)
+                              .length.toLocaleString("en-IN")}{" "}
+                            companies in this universe have market cap data. NSE
+                            closing estimates from{" "}
+                            {catalog.find((r) => r.marketCapAsOf).marketCapAsOf}{" "}
+                            fill gaps until company figures load. Unavailable
+                            values sort last.
+                          </p>
+                        )}
                         <p>
                           {screening.fields.length
                             ? "Missing, invalid and unsuitable inputs prevent evaluation. Scrolling can load data, so matches remain provisional until coverage is complete."
@@ -2722,7 +2755,7 @@ export default function App() {
                                               ? "Company fundamentals do not apply to funds."
                                               : k === "marketCap"
                                                 ? r.marketCapSource
-                                                  ? `Company market cap in ₹ crore · ${r.marketCapSource} · retrieved ${new Date(r.marketCapRetrievedAt).toLocaleString("en-IN")}`
+                                                  ? `Company market cap in ₹ crore · ${r.marketCapSource}${r.marketCapAsOf ? " · as of " + r.marketCapAsOf : ""}${r.marketCapRetrievedAt ? " · retrieved " + formatAsOfTime(r.marketCapRetrievedAt) : ""}`
                                                   : r.marketCap != null
                                                     ? "Company market cap in ₹ crore"
                                                     : "Company market cap unavailable. Retry loading ratios or import marketCap in ₹ crore."

@@ -1,4 +1,5 @@
 import { crudeContracts, getOverview } from "../server/markets.js";
+import { capitalSnapshot } from "../server/capital.js";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -139,11 +140,13 @@ test("market overview returns index quotes and the active near-month crude oil f
         : keys.length === 3,
       true,
     );
+    if (requestUrl.pathname === "/v3/market-quote/ltp")
+      return response({ "NSE_INDEX:Nifty 50": { cp: 20000 } });
     assert.equal(requestUrl.pathname, "/v3/market-quote/quotes");
     return response(
       Object.fromEntries(
         [
-          ["NSE_INDEX|Nifty 50", 22000, 20000],
+          ["NSE_INDEX|Nifty 50", 22000, undefined],
           ["BSE_INDEX|SENSEX", 72000, 70000],
           ["NSE_INDEX|Nifty Bank", 48000, 49000],
           ["MCX_FO|520702", 5000, 5100],
@@ -169,6 +172,33 @@ test("market overview returns index quotes and the active near-month crude oil f
   assert.equal(result.rows[0].difference, 2000);
   assert.equal(result.rows[3].unit, "₹/bbl");
   assert.ok(result.rows[3].change < 0);
+});
+test("NSE estimates match trading series and date, convert rupees to crore and omit funds", () => {
+  const issues =
+    "id,TckrSymb,SctySrs,name,ISIN," +
+    ",".repeat(10) +
+    "IssdCptl\n" +
+    [
+      "ABC,EQ,test,INE000A01010",
+      "XYZ,BE,test,INE000A01011",
+      "FUND,EQ,test,INF000A01010",
+    ]
+      .map((s) => "1," + s + ",".repeat(11) + "2E+07")
+      .join("\n");
+  const prices =
+    "SYMBOL, SERIES, DATE1,x,x,x,x,x,CLOSE_PRICE\nABC, EQ, 30-Dec-2026,0,0,0,0,0,120.25\nXYZ, EQ, 30-Dec-2026,0,0,0,0,0,100\nFUND, EQ, 30-Dec-2026,0,0,0,0,0,100";
+  const snapshot = capitalSnapshot("2026-12-30", issues, prices);
+  assert.deepEqual({ ...snapshot.caps }, { INE000A01010: 240.5 });
+  assert.throws(() => capitalSnapshot("2026-12-29", issues, prices), /date/);
+});
+test("catalogue includes dated estimates beyond the first screener page", async () => {
+  const catalog = await (await fetch(base + "/api/instruments")).json();
+  assert.ok(catalog.filter((r) => r.marketCap > 0).length > 2000);
+  assert.ok(catalog.find((r) => r.symbol === "RELIANCE").marketCap > 0);
+  assert.equal(
+    catalog.find((r) => r.symbol === "GOLDBEES").marketCap,
+    undefined,
+  );
 });
 test("batched concurrent /api/ratios fetches P/E and ROE for multiple symbols in parallel", async () => {
   marketCapHandler = (url) => {

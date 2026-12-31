@@ -1,4 +1,5 @@
 import { getOverview } from "./markets.js";
+import { marketCapitalisations } from "./capital.js";
 import express from "express";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import {
@@ -463,6 +464,7 @@ function quoteForInstrument(data, instrumentKey) {
   const responseKey = instrumentKey.replace("|", ":");
   return (
     data?.[responseKey] ??
+    data?.[instrumentKey] ??
     Object.values(data || {}).find(
       (quote) => quote?.instrument_token === instrumentKey,
     )
@@ -575,10 +577,21 @@ app.get("/api/quotes", async (req, res, next) => {
 app.get("/api/market-overview", async (_req, res, next) => {
   try {
     const result = await getOverview(async (instruments) => {
-      const data = await upstoxGet(
-        quotePath(instruments.map((item) => item.key).join(",")),
+      const path = quotePath(instruments.map((item) => item.key).join(","));
+      const data = await upstoxGet(path);
+      const quotes = instruments.map((item) =>
+        quoteForInstrument(data, item.key),
       );
-      return instruments.map((item) => quoteForInstrument(data, item.key));
+      if (quotes.every((q) => q?.prev_close_price > 0)) return quotes;
+      // The index feed may omit prev_close_price. The LTP endpoint supplies
+      // yesterday's close as cp. Preserve full quotes on a partial failure.
+      const ltp = await upstoxGet(path.replace("/quotes?", "/ltp?")).catch(
+        () => null,
+      );
+      return instruments.map(({ key }, i) => {
+        const last = quoteForInstrument(ltp, key);
+        return quotes[i] ? { ...quotes[i], cp: last?.cp } : last;
+      });
     });
     res.json(result);
   } catch (e) {
@@ -775,14 +788,29 @@ app.get("/api/fundamentals/:symbol/:section", async (req, res, next) => {
   }
 });
 
-app.get("/api/instruments", (_req, res) => {
+app.get("/api/instruments", async (_req, res) => {
+  const snapshot = await marketCapitalisations();
   res.json(
-    Object.entries(stocks).map(([symbol, [key, name]]) => ({
-      symbol,
-      key,
-      name,
-      ...instrumentMetadata.get(symbol),
-    })),
+    Object.entries(stocks).map(([symbol, [key, name]]) => {
+      const metadata = instrumentMetadata.get(symbol);
+      const cap =
+        metadata?.instrumentType === "EQ" && snapshot?.caps[key.split("|")[1]];
+      return {
+        symbol,
+        key,
+        name,
+        ...metadata,
+        ...(cap > 0
+          ? {
+              marketCap: cap,
+              marketCapSource: "NSE close × issued shares",
+              marketCapAsOf: snapshot.day,
+              marketCapUrl: snapshot.urls[1],
+              marketCapUnit: "₹ Cr",
+            }
+          : {}),
+      };
+    }),
   );
 });
 

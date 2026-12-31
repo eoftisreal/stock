@@ -62,7 +62,14 @@ export async function frontMonthCrude() {
 function marketRow(instrument, quote) {
   const { id, label, unit, expiry } = instrument;
   const price = Number(quote?.last_price);
-  const prev = Number(quote?.prev_close_price);
+  const prev =
+    Number(quote?.prev_close_price) > 0
+      ? Number(quote.prev_close_price)
+      : Number(quote?.cp) > 0
+        ? Number(quote.cp)
+        : Number.isFinite(quote?.net_change)
+          ? price - quote.net_change
+          : null;
   if (!Number.isFinite(price) || price <= 0)
     return { id, label, unit, expiry, error: "Quote unavailable" };
   const difference = Number.isFinite(prev) && prev > 0 ? price - prev : null;
