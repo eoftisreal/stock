@@ -288,6 +288,38 @@ try {
     "Fund classification and retry of only the missing company passed",
   );
   console.log("Screener desktop:", JSON.stringify(dimensions));
+  for (const [view, metric, count] of [
+    ["Valuation", "Price to book", 5],
+    ["Quality", "Debt to equity", 5],
+    ["Trading", "Volume", 6],
+    ["Overview", "Price to earnings", 5],
+    ["My columns", "Promoter holding", 17],
+  ]) {
+    await evaluate(
+      `[...document.querySelectorAll('.column-views button')].find(b=>b.innerText===${JSON.stringify(view)}).click()`,
+    );
+    await waitFor(
+      `document.querySelector('.column-views [aria-pressed=true]')?.innerText===${JSON.stringify(view)}`,
+    );
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.results thead').innerText.toLowerCase().includes(${JSON.stringify(metric.toLowerCase())})`,
+      ),
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelectorAll('.results tbody tr:first-child .num-cell').length",
+      ),
+      count,
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.results tbody .companylink').textContent",
+      ),
+      "HDFC Bank",
+    );
+  }
+  console.log("Column views preserve ranking and restore custom columns");
   assert.ok(
     dimensions.document <= dimensions.width,
     "Document overflows on desktop",
@@ -357,6 +389,30 @@ try {
     dimensions.document <= dimensions.width,
     "Screener document overflows at narrow width",
   );
+  await evaluate(
+    `document.querySelector('button[aria-label="Toggle color theme"]').click()`,
+  );
+  await waitFor("document.documentElement.dataset.theme === 'dark'");
+  await evaluate("document.querySelector('.column-views button').click()");
+  await waitFor(
+    "document.querySelector('.column-views [aria-pressed=true]').innerText==='Overview'",
+  );
+  await evaluate("document.querySelector('.columnpicker summary').click()");
+  assert.ok(
+    await evaluate(`(() => {
+    const bounds = document.querySelector('.columnpicker > div').getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= innerWidth && bounds.width > 0;
+  })()`),
+  );
+  await evaluate("document.querySelector('.columnpicker input').click()");
+  await waitFor(
+    "document.querySelector('.column-views [aria-pressed=true]').innerText==='My columns' && document.querySelectorAll('.results tbody tr:first-child .num-cell').length===4",
+  );
+  await evaluate("document.querySelector('.columnpicker summary').click()");
+  await evaluate(
+    `document.querySelector('button[aria-label="Toggle color theme"]').click()`,
+  );
+  console.log("Mobile column picker and dark mode passed");
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source:
       "localStorage.removeItem('stockscope.ratios.v6');localStorage.removeItem('stockscope.quotes.v5');",

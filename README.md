@@ -37,7 +37,7 @@ For manual Web Service setup, use `npm ci --include=dev && npm run build` to bui
 
 3. **Ergonomic Financial Table & WCAG 2.2 AA+ Design System (`src/style.css`)**:
    - Strict `font-variant-numeric: tabular-nums` and right-aligned numerical columns paired with sticky left company identifier columns.
-   - 3-tier **Row Density Switcher** (`Standard 48px`, `Compact 40px`, `Dense 34px`), `11px–12px` minimum label typography, directional delta cues (`↑` / `↓`), and high-contrast Light Mode + Calm Dark Slate Mode (`[data-theme="dark"]`).
+   - **Overview**, **Valuation**, **Quality** and **Trading** show different metrics for the same results. Use **Columns** to customize the table and **My columns** to return to your selection. CSV exports follow the visible metrics.
 
 ## Quick Start
 

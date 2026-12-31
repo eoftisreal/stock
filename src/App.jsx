@@ -67,6 +67,21 @@ const contractDate = new Intl.DateTimeFormat("en-IN", {
 });
 
 const DEFAULT_COLUMNS = ["price", "change", "marketCap", "pe", "roe"];
+const COLUMN_VIEWS = [
+  { name: "Overview", fields: DEFAULT_COLUMNS },
+  {
+    name: "Valuation",
+    fields: ["marketCap", "pe", "pb", "eps", "dividendYield"],
+  },
+  {
+    name: "Quality",
+    fields: ["marketCap", "roe", "roce", "debtEquity", "opm"],
+  },
+  {
+    name: "Trading",
+    fields: ["price", "change", "volume", "high52", "low52", "marketCap"],
+  },
+];
 const coreRatios = ["marketCap", "pe", "roe"];
 const quoteFields = new Set(["price", "change", "volume", "high52", "low52"]);
 const isFund = (row) => /ETF|FUND|INDEX/i.test(row.instrumentType || "");
@@ -289,7 +304,6 @@ const INITIAL = {
   columns: DEFAULT_COLUMNS,
   recentTickers: ["RELIANCE", "TCS", "HDFCBANK", "INFY"],
   comparison: [],
-  density: "standard",
   mode: "guided",
   theme: "light",
 };
@@ -1333,7 +1347,20 @@ export default function App() {
 
   const activePresetObj = PRESETS.find((p) => p.query === applied && applied);
   const asOfStamp = formatAsOfTime(lastQuoteFetch);
-  const density = workspace.density || "standard";
+  // Keep the user's own selection available while browsing other views.
+  const matchingView = COLUMN_VIEWS.find(
+    ({ fields }) => fields.join() === workspace.columns.join(),
+  );
+  const views = matchingView
+    ? COLUMN_VIEWS
+    : [...COLUMN_VIEWS, { name: "My columns", fields: workspace.columns }];
+  const activeView =
+    views.find((v) => v.name === workspace.columnView) ??
+    matchingView ??
+    views.at(-1);
+  const columns = activeView.fields;
+  const customizeColumns = (fields) =>
+    setWorkspace((w) => ({ ...w, columns: fields, columnView: undefined }));
   const mode = workspace.mode || "guided";
   const currentMetricMeta = EASY_METRICS[builderMetric] || EASY_METRICS.pe;
 
@@ -2343,95 +2370,100 @@ export default function App() {
                           </button>
                         </div>
 
-                        <div className="actions">
+                        <div className="view-bar">
                           <div
-                            className="density-switcher"
+                            className="column-views"
                             role="group"
-                            aria-label="Table Row Density"
+                            aria-label="Column views"
                           >
-                            {[
-                              ["standard", "Standard"],
-                              ["compact", "Compact"],
-                              ["dense", "Dense"],
-                            ].map(([dKey, dLabel]) => (
+                            {views.map(({ name, fields }) => (
                               <button
-                                key={dKey}
-                                className={density === dKey ? "active" : ""}
-                                onClick={() => update("density", dKey)}
-                                title={`Set row height to ${dLabel}`}
+                                key={name}
+                                aria-pressed={activeView.name === name}
+                                onClick={() => update("columnView", name)}
+                                title={fields
+                                  .map((k) => FIELDS[k][0])
+                                  .join(", ")}
                               >
-                                {dLabel}
+                                {name}
                               </button>
                             ))}
                           </div>
-
-                          <details className="columnpicker">
-                            <summary>
-                              Columns ({workspace.columns.length}/
-                              {Object.keys(FIELDS).length})
-                            </summary>
-                            <div>
-                              <div
-                                className="actions"
-                                style={{ marginBottom: 8 }}
-                              >
-                                <button
-                                  onClick={() =>
-                                    update("columns", DEFAULT_COLUMNS)
-                                  }
+                          <div className="actions">
+                            <details className="columnpicker">
+                              <summary>
+                                Columns ({columns.length}/
+                                {Object.keys(FIELDS).length})
+                              </summary>
+                              <div>
+                                <div
+                                  className="actions"
+                                  style={{ marginBottom: 8 }}
                                 >
-                                  Core 5
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    update("columns", Object.keys(FIELDS))
-                                  }
-                                >
-                                  All 17
-                                </button>
-                              </div>
-                              {Object.entries(FIELDS).map(([k, [name, u]]) => (
-                                <label key={k}>
-                                  <input
-                                    type="checkbox"
-                                    checked={workspace.columns.includes(k)}
-                                    onChange={() =>
-                                      update("columns", (v) =>
-                                        v.includes(k)
-                                          ? v.filter((x) => x !== k)
-                                          : [...v, k],
-                                      )
+                                  <button
+                                    onClick={() =>
+                                      update("columnView", "Overview")
                                     }
-                                  />
-                                  <span>
-                                    {name}{" "}
-                                    <small className="muted">({u})</small>
-                                  </span>
-                                </label>
-                              ))}
-                            </div>
-                          </details>
+                                  >
+                                    Core 5
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      customizeColumns(Object.keys(FIELDS))
+                                    }
+                                  >
+                                    All 17
+                                  </button>
+                                </div>
+                                {Object.entries(FIELDS).map(
+                                  ([k, [name, u]]) => (
+                                    <label key={k}>
+                                      <input
+                                        type="checkbox"
+                                        checked={columns.includes(k)}
+                                        disabled={
+                                          columns.length === 1 &&
+                                          columns.includes(k)
+                                        }
+                                        onChange={() =>
+                                          customizeColumns(
+                                            columns.includes(k)
+                                              ? columns.filter((x) => x !== k)
+                                              : [...columns, k],
+                                          )
+                                        }
+                                      />
+                                      <span>
+                                        {name}{" "}
+                                        <small className="muted">({u})</small>
+                                      </span>
+                                    </label>
+                                  ),
+                                )}
+                              </div>
+                            </details>
 
-                          <button
-                            onClick={() =>
-                              download(
-                                "stockscope-results.csv",
-                                csvExport(result, [
-                                  "symbol",
-                                  "name",
-                                  ...workspace.columns,
-                                  "source",
-                                  "asOf",
-                                  "ratioRetrievedAt",
-                                  "quoteTime",
-                                ]),
-                                "text/csv;charset=utf-8",
-                              )
-                            }
-                            disabled={!result.length}
-                          >
-                            Export CSV ↓
-                          </button>
+                            <button
+                              onClick={() =>
+                                download(
+                                  "stockscope-results.csv",
+                                  csvExport(result, [
+                                    "symbol",
+                                    "name",
+                                    ...columns,
+                                    "source",
+                                    "asOf",
+                                    "ratioRetrievedAt",
+                                    "quoteTime",
+                                  ]),
+                                  "text/csv;charset=utf-8",
+                                )
+                              }
+                              disabled={!result.length}
+                            >
+                              Export CSV ↓
+                            </button>
+                          </div>
                         </div>
                       </div>
 
@@ -2632,7 +2664,7 @@ export default function App() {
                         tabIndex={0}
                         aria-label="Screen results, scroll horizontally"
                       >
-                        <table className={`results density-${density}`}>
+                        <table className="results">
                           <thead>
                             <tr>
                               <th aria-label="Compare selection" />
@@ -2661,7 +2693,7 @@ export default function App() {
                                 <span>Signal / Match Driver</span>
                                 <small>Why it matched</small>
                               </th>
-                              {workspace.columns.map((k) => (
+                              {columns.map((k) => (
                                 <th
                                   key={k}
                                   aria-sort={
@@ -2696,7 +2728,7 @@ export default function App() {
                             {busy === "quotes" && !priced
                               ? Array.from({ length: 6 }).map((_, idx) => (
                                   <tr key={idx}>
-                                    <td colSpan={workspace.columns.length + 5}>
+                                    <td colSpan={columns.length + 5}>
                                       <div className="skeleton" />
                                     </td>
                                   </tr>
@@ -2746,7 +2778,7 @@ export default function App() {
                                           {signal.text}
                                         </span>
                                       </td>
-                                      {workspace.columns.map((k) => (
+                                      {columns.map((k) => (
                                         <td
                                           className="num-cell"
                                           key={k}

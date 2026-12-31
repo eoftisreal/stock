@@ -25,7 +25,6 @@
   --red-soft: #fee2e2;
   --row-height-standard: 48px;
   --row-height-compact: 40px;
-  --row-height-dense: 34px;
   color: var(--text-primary);
   background: var(--surface-bg);
   font-synthesis: none;
@@ -850,30 +849,69 @@ h3 {
   flex-wrap: wrap;
 }
 
-.density-switcher {
-  display: inline-flex;
+.view-bar {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.column-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  background: var(--panel-subtle);
   border: 1px solid var(--line);
-  border-radius: 7px;
-  overflow: hidden;
+  border-radius: 9px;
 }
 
-.density-switcher button {
+.column-views button {
+  flex: 1 0 auto;
+  background: transparent;
   border: 0;
-  border-right: 1px solid var(--line);
-  border-radius: 0;
-  padding: 5px 9px;
-  font-size: 11px;
+  border-radius: 6px;
+  padding: 7px 11px;
+  font-size: 12px;
 }
 
-.density-switcher button:last-child {
-  border-right: 0;
-}
-
-.density-switcher button.active {
+.column-views button:hover {
   background: var(--brand-blue-soft);
   color: var(--brand-blue);
+}
+
+.column-views button[aria-pressed="true"] {
+  background: var(--brand-blue);
+  color: var(--panel-bg);
   font-weight: 700;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 15%);
+}
+
+@media (min-width: 601px) {
+  .view-bar > .actions {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .column-views {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .column-views button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .column-views button {
+    min-height: 36px;
+  }
+  .view-bar .columnpicker > div {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - 84px);
+  }
 }
 
 .columnpicker {
@@ -977,18 +1015,9 @@ td {
   vertical-align: middle;
 }
 
-table.density-standard td {
-  height: var(--row-height-standard);
-}
-
 table.density-compact td {
   height: var(--row-height-compact);
   font-size: 13px;
-}
-
-table.density-dense td {
-  height: var(--row-height-dense);
-  font-size: 12.5px;
 }
 
 th:first-child,
