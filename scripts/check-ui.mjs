@@ -64,6 +64,17 @@ app.get("/api/*", async (req, res) => {
     return res.json(catalog);
   }
   if (req.path === "/api/health") return res.json({ tokenConfigured: true });
+  if (req.path === "/api/market-overview")
+    return res.json({
+      fetchedAt: retrievedAt,
+      rows: ["nifty-50", "sensex", "nifty-bank", "crude-oil"].map((id, i) => ({
+        id,
+        price: 12345.67,
+        difference: i === 1 ? -20 : 15,
+        change: i === 1 ? -0.2 : 0.15,
+        expiry: i === 3 ? Date.parse("2027-01-19T18:29:59Z") : undefined,
+      })),
+    });
   if (req.path === "/api/quotes")
     return res.json({
       rows: catalog
@@ -228,6 +239,14 @@ try {
       `({width:document.documentElement.clientWidth,document:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1 && !el.closest('.tablewrap')).slice(0,8).map(el=>({tag:el.tagName,class:el.className,right:el.getBoundingClientRect().right}))})`,
     );
   let dimensions = await measure();
+  await waitFor(
+    "document.querySelectorAll('.market-overview-card strong').length===4 && document.querySelector('.contract-expiry')?.textContent.includes('MCX')",
+  );
+  assert.ok(
+    await evaluate(
+      "document.querySelector('.market-overview-card .negative')?.innerText.includes('-20.00')",
+    ),
+  );
   await waitFor("!!document.querySelector('.page-coverage button')");
   assert.ok(
     ratioRequests.some(

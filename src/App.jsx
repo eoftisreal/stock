@@ -55,6 +55,16 @@ const MARKET_OVERVIEW = [
   { id: "nifty-bank", label: "NIFTY BANK", unit: "pts" },
   { id: "crude-oil", label: "CRUDE OIL", unit: "₹/bbl" },
 ];
+const marketNumber = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const contractDate = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  year: "2-digit",
+});
 
 const DEFAULT_COLUMNS = ["price", "change", "marketCap", "pe", "roe"];
 const coreRatios = ["marketCap", "pe", "roe"];
@@ -373,6 +383,7 @@ export default function App() {
   const [marketOverviewLoading, setMarketOverviewLoading] = useState(false);
   const [marketOverviewError, setMarketOverviewError] = useState("");
   const [marketOverviewRefresh, setMarketOverviewRefresh] = useState(0);
+  const [overviewTime, setOverviewTime] = useState("");
 
   const task = useRef(null);
   const cmdInputRef = useRef(null);
@@ -579,14 +590,30 @@ export default function App() {
     };
   }, []);
 
+  const showOverview = !company && ["Screener", "Watchlist"].includes(tab);
   useEffect(() => {
-    if (!health?.tokenConfigured) return;
+    if (!health?.tokenConfigured || !showOverview) return;
+    const refresh = () => {
+      if (!document.hidden) setMarketOverviewRefresh((value) => value + 1);
+    };
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [health?.tokenConfigured, showOverview]);
+  useEffect(() => {
+    if (!health?.tokenConfigured || !showOverview) return;
     const c = new AbortController();
     setMarketOverviewLoading(true);
     setMarketOverviewError("");
     api("/api/market-overview", c.signal)
       .then((data) => {
-        if (!c.signal.aborted) setMarketOverview(data.rows);
+        if (!c.signal.aborted && Array.isArray(data.rows)) {
+          setMarketOverview(data.rows);
+          setOverviewTime(formatAsOfTime(data.fetchedAt));
+        }
       })
       .catch((e) => {
         if (!c.signal.aborted) setMarketOverviewError(e.message);
@@ -595,7 +622,7 @@ export default function App() {
         if (!c.signal.aborted) setMarketOverviewLoading(false);
       });
     return () => c.abort();
-  }, [health?.tokenConfigured, marketOverviewRefresh]);
+  }, [health?.tokenConfigured, marketOverviewRefresh, showOverview]);
 
   const autoLoaded = useRef(false);
   useEffect(() => {
@@ -1776,6 +1803,9 @@ export default function App() {
                   >
                     <div className="market-overview-heading">
                       <span className="starter-label">Market overview</span>
+                      {overviewTime && (
+                        <small className="muted">Checked {overviewTime}</small>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -1806,12 +1836,19 @@ export default function App() {
                             className="market-overview-card"
                             key={instrument.id}
                           >
-                            <span>{instrument.label}</span>
+                            <span>
+                              {instrument.label}
+                              {quote?.expiry && (
+                                <small className="contract-expiry">
+                                  MCX · {contractDate.format(quote.expiry)}
+                                </small>
+                              )}
+                            </span>
                             <strong>
                               {typeof quote?.price === "number"
                                 ? instrument.unit === "₹/bbl"
-                                  ? `₹${fmt(quote.price)}`
-                                  : fmt(quote.price)
+                                  ? `₹${marketNumber.format(quote.price)}/bbl`
+                                  : marketNumber.format(quote.price)
                                 : "—"}
                             </strong>
                             <small>
@@ -1825,9 +1862,18 @@ export default function App() {
                                         : ""
                                   }
                                 >
-                                  {fmtDelta(quote.change)}
-                                  {instrument.unit === "₹/bbl" ? " · /bbl" : " · pts"}
+                                  {quote.difference > 0
+                                    ? "▲ +"
+                                    : quote.difference < 0
+                                      ? "▼ "
+                                      : ""}
+                                  {marketNumber.format(quote.difference)}
+                                  {" ("}
+                                  {quote.change > 0 ? "+" : ""}
+                                  {marketNumber.format(quote.change)}%)
                                 </span>
+                              ) : quote?.price != null ? (
+                                "Previous close unavailable"
                               ) : (
                                 unavailable
                               )}

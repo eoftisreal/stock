@@ -1,3 +1,4 @@
+import { crudeContracts, getOverview } from "../server/markets.js";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -7,13 +8,27 @@ const { app, historyPath, dateIST, upstoxGet, fetchHistory } =
   await import("../server/index.js");
 const originalFetch = globalThis.fetch;
 let handler;
+const mcxFixture = {
+  segment: "MCX_FO",
+  instrument_type: "FUT",
+  asset_symbol: "CRUDEOIL",
+  instrument_key: "MCX_FO|520702",
+  expiry: Date.now() + 30 * 86400000,
+};
 let marketCapHandler = () => new Response("Unavailable", { status: 404 });
 globalThis.fetch = (url, options) =>
   String(url).startsWith("https://api.upstox.com")
     ? handler(url, options)
-    : String(url).startsWith("https://www.screener.in/")
-      ? marketCapHandler(url, options)
-      : originalFetch(url, options);
+    : String(url).startsWith("https://assets.upstox.com/")
+      ? new Response(
+          JSON.stringify([
+            mcxFixture,
+            { ...mcxFixture, instrument_key: "MCX_FO|123", expiry: 1 },
+          ]),
+        )
+      : String(url).startsWith("https://www.screener.in/")
+        ? marketCapHandler(url, options)
+        : originalFetch(url, options);
 const server = app.listen(0, "127.0.0.1");
 await new Promise((r) => server.on("listening", r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -115,22 +130,15 @@ test("batched V3 quotes map by instrument key and identify missing stocks", asyn
   assert.deepEqual(r.missing, ["TCS"]);
 });
 test("market overview returns index quotes and the active near-month crude oil future", async () => {
-  const expiry = Date.now() + 30 * 86400000;
   handler = async (url) => {
     const requestUrl = new URL(url);
-    if (requestUrl.pathname === "/v2/instruments/search") {
-      assert.equal(requestUrl.searchParams.get("query"), "CRUDEOIL");
-      assert.equal(requestUrl.searchParams.get("exchanges"), "MCX");
-      assert.equal(requestUrl.searchParams.get("expiry"), "near_month");
-      return response([
-        {
-          segment: "MCX_FO",
-          trading_symbol: "CRUDEOIL FUT",
-          instrument_key: "MCX_FO|520702",
-          expiry,
-        },
-      ]);
-    }
+    const keys = requestUrl.searchParams.get("instrument_key").split(",");
+    assert.equal(
+      keys.includes(mcxFixture.instrument_key)
+        ? keys.length === 1
+        : keys.length === 3,
+      true,
+    );
     assert.equal(requestUrl.pathname, "/v3/market-quote/quotes");
     return response(
       Object.fromEntries(
@@ -139,19 +147,17 @@ test("market overview returns index quotes and the active near-month crude oil f
           ["BSE_INDEX|SENSEX", 72000, 70000],
           ["NSE_INDEX|Nifty Bank", 48000, 49000],
           ["MCX_FO|520702", 5000, 5100],
-        ].map(([instrument_token, last_price, prev_close_price]) => [
-          instrument_token.replace("|", ":"),
-          { last_price, prev_close_price },
-        ]),
+        ]
+          .filter(([key]) => keys.includes(key))
+          .map(([instrument_token, last_price, prev_close_price]) => [
+            instrument_token.replace("|", ":"),
+            { last_price, prev_close_price },
+          ]),
       ),
     );
   };
   const marketResponse = await fetch(base + "/api/market-overview");
-  assert.equal(
-    marketResponse.status,
-    200,
-    await marketResponse.clone().text(),
-  );
+  assert.equal(marketResponse.status, 200, await marketResponse.clone().text());
   const result = await marketResponse.json();
   assert.deepEqual(
     result.rows.map(({ id }) => id),
@@ -159,6 +165,8 @@ test("market overview returns index quotes and the active near-month crude oil f
   );
   assert.equal(result.rows[0].price, 22000);
   assert.equal(result.rows[0].change, 10);
+  assert.equal(result.rows[3].expiry, mcxFixture.expiry);
+  assert.equal(result.rows[0].difference, 2000);
   assert.equal(result.rows[3].unit, "₹/bbl");
   assert.ok(result.rows[3].change < 0);
 });
@@ -444,4 +452,29 @@ test("a successful consolidated page without market cap falls back only for that
   } finally {
     marketCapHandler = () => new Response("Unavailable", { status: 404 });
   }
+});
+
+test("MCX selection excludes mini and options and orders futures by expiry", () => {
+  const list = crudeContracts([
+    mcxFixture,
+    { ...mcxFixture, asset_symbol: "CRUDEOILM" },
+    { ...mcxFixture, instrument_type: "CE" },
+    { ...mcxFixture, expiry: mcxFixture.expiry - 100 },
+  ]);
+  assert.deepEqual(
+    list.map((c) => c.expiry),
+    [mcxFixture.expiry - 100, mcxFixture.expiry],
+  );
+});
+test("missing crude contract leaves all index prices and changes intact", async () => {
+  const { rows } = await getOverview(
+    async (items) =>
+      items.map(() => ({ last_price: 99, prev_close_price: 100 })),
+    async () => undefined,
+  );
+  assert.deepEqual(
+    rows.map((r) => r.difference),
+    [-1, -1, -1, undefined],
+  );
+  assert.match(rows[3].error, /MCX/);
 });
