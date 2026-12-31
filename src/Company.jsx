@@ -1,8 +1,4 @@
-import {
-  metricProvenance,
-  peReconciliation,
-  metricReview,
-} from "../shared/fundamentals.js";
+import { peReconciliation, metricReview } from "../shared/fundamentals.js";
 import Methodology from "./Methodology.jsx";
 import {
   commitChartSnapshot,
@@ -28,7 +24,15 @@ import {
   deriveRatiosFromStatements,
   mergeStockData,
 } from "../shared/fundamentals.js";
-import { api, fmt, fmtCompact, fmtDelta, formatAsOfTime } from "./utils.js";
+import {
+  api,
+  displayMetric,
+  metricDetails,
+  fmt,
+  fmtCompact,
+  fmtDelta,
+  formatAsOfTime,
+} from "./utils.js";
 
 function FinancialTable({ rows, loading = false, error = "", onRetry }) {
   const periods = [
@@ -455,7 +459,7 @@ export default function Company({
           enrichedStock[k],
           sectorBenchmarkMap[k],
         );
-        const provenance = metricProvenance(enrichedStock, k);
+        const provenance = displayMetric(enrichedStock, k);
         item.source = `${provenance.source} · ${provenance.period} · ${provenance.basis}`;
         if (provenance.state !== "valid") {
           item.status = "neutral";
@@ -468,12 +472,12 @@ export default function Company({
                 : "This input is unavailable or unsuitable for this instrument.";
         }
         if (enrichedStock[k + "Source"]) {
-          item.source = enrichedStock[k + "Source"];
+          item.source = provenance.source;
           if (enrichedStock[k + "AsOf"])
             item.source += ` · as of ${enrichedStock[k + "AsOf"]}`;
           if (enrichedStock[k + "Basis"])
             item.source += ` · ${enrichedStock[k + "Basis"]}`;
-          item.sourceUrl = enrichedStock[k + "Url"];
+          item.sourceUrl = provenance.url;
         }
         return item;
       }),
@@ -652,24 +656,12 @@ export default function Company({
                       <div className="stock-company-info-panel">
                         <h3>About {enrichedStock.name}</h3>
                         <p className="description">{profile.company_profile}</p>
-                        {profile.company_profile_source && (
-                          <p className="muted tiny">
-                            Source:{" "}
-                            <a
-                              href={profile.company_profile_url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {profile.company_profile_source}
-                            </a>
-                          </p>
-                        )}
                       </div>
                     </details>
                   )}
                 </div>
                 <p className="muted tiny" style={{ margin: 0 }}>
-                  Instrument Key: {enrichedStock.key}
+                  ISIN {enrichedStock.key?.split("|")[1]}
                   {enrichedStock.source
                     ? ` · Supplemental Data: ${enrichedStock.source} (as of ${enrichedStock.asOf})`
                     : ""}
@@ -992,7 +984,7 @@ export default function Company({
                 key={key}
                 title={
                   enrichedStock[key + "Source"]
-                    ? `Source: ${enrichedStock[key + "Source"]}`
+                    ? metricDetails(enrichedStock, key)
                     : FIELDS[key][0]
                 }
               >
@@ -1100,13 +1092,7 @@ export default function Company({
                 <div className="ratio-meta">
                   <details>
                     <summary>Period, basis and retrieval details</summary>
-                    <pre style={{ whiteSpace: "pre-wrap" }}>
-                      {JSON.stringify(
-                        metricProvenance(enrichedStock, item.key),
-                        null,
-                        2,
-                      )}
-                    </pre>
+                    <p>{metricDetails(enrichedStock, item.key)}</p>
                   </details>
                   {item.sectorComparison && (
                     <span>

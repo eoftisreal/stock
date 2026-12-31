@@ -16,20 +16,15 @@ const mcxFixture = {
   instrument_key: "MCX_FO|520702",
   expiry: Date.now() + 30 * 86400000,
 };
-let marketCapHandler = () => new Response("Unavailable", { status: 404 });
-globalThis.fetch = (url, options) =>
-  String(url).startsWith("https://api.upstox.com")
-    ? handler(url, options)
-    : String(url).startsWith("https://assets.upstox.com/")
-      ? new Response(
-          JSON.stringify([
-            mcxFixture,
-            { ...mcxFixture, instrument_key: "MCX_FO|123", expiry: 1 },
-          ]),
-        )
-      : String(url).startsWith("https://www.screener.in/")
-        ? marketCapHandler(url, options)
-        : originalFetch(url, options);
+const unexpectedRequests = [];
+globalThis.fetch = (url, options) => {
+  const dest = new URL(url);
+  if (dest.origin === "https://api.upstox.com") return handler(url, options);
+  if (dest.hostname === "127.0.0.1") return originalFetch(url, options);
+  unexpectedRequests.push(dest.hostname);
+  throw Error("Unexpected outbound request");
+};
+after(() => assert.deepEqual(unexpectedRequests, []));
 const server = app.listen(0, "127.0.0.1");
 await new Promise((r) => server.on("listening", r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -133,6 +128,8 @@ test("batched V3 quotes map by instrument key and identify missing stocks", asyn
 test("market overview returns index quotes and the active near-month crude oil future", async () => {
   handler = async (url) => {
     const requestUrl = new URL(url);
+    if (requestUrl.pathname === "/v2/instruments/search")
+      return response([mcxFixture]);
     const keys = requestUrl.searchParams.get("instrument_key").split(",");
     assert.equal(
       keys.includes(mcxFixture.instrument_key)
@@ -201,12 +198,6 @@ test("catalogue includes dated estimates beyond the first screener page", async 
   );
 });
 test("batched concurrent /api/ratios fetches P/E and ROE for multiple symbols in parallel", async () => {
-  marketCapHandler = (url) => {
-    const symbol = String(url).includes("RELIANCE") ? "RELIANCE" : "INFY";
-    return new Response(
-      `<span>NSE: ${symbol}</span><ul><li><span class="name">Market Cap</span><span class="value">₹ <span class="number">12,34,567.89</span> Cr.</span></li></ul>`,
-    );
-  };
   handler = async (url) => {
     if (String(url).includes("INE002A01018")) {
       return response([
@@ -226,38 +217,74 @@ test("batched concurrent /api/ratios fetches P/E and ROE for multiple symbols in
   const rel = r.rows.find((x) => x.symbol === "RELIANCE");
   assert.equal(rel.ratios.pe, 22.5);
   assert.equal(rel.ratios.roe, 14.2);
-  assert.equal(rel.ratios.marketCap, 1234567.89);
-  assert.equal(rel.ratios.marketCapSource, "Screener.in");
-  assert.ok(rel.ratios.marketCapRetrievedAt);
-  marketCapHandler = () => new Response("Unavailable", { status: 404 });
+  assert.equal(rel.ratios.marketCap, undefined);
+  assert.equal(rel.ratios.peSource, "Upstox Fundamentals (provider-reported)");
 });
-test("company ratios automatically load missing dividends and holdings without replacing upstream values", async () => {
-  marketCapHandler = () =>
-    new Response(
-      '<span>NSE: PCJEWELLER</span><li><span class="name">Dividend Yield</span><span class="number">0.00</span>%</li><div id="quarterly-shp"><table><thead><tr><th></th><th>Jun 2026</th><th>Sep 2026</th></tr></thead><tbody><tr><td>Promoters +</td><td>38.50%</td><td>39.11%</td></tr></tbody></table></div>',
-    );
-  handler = async () =>
-    response([
-      { name: "P/E", company_value: "22.96" },
-      { name: "Promoter holding", company_value: "0%" },
-    ]);
-  try {
-    const r = await fetch(base + "/api/fundamentals/PCJEWELLER/key-ratios");
-    assert.equal(r.status, 200);
-    const { ratios } = await r.json();
-    assert.equal(ratios.pe, 22.96);
-    assert.equal(ratios.dividendYield, 0);
-    assert.equal(ratios.dividendYieldSource, "Screener.in");
-    assert.ok(ratios.dividendYieldRetrievedAt);
-    assert.equal(ratios.promoterHolding, 0);
-    assert.equal(
-      ratios.promoterHoldingSource,
-      "Upstox Fundamentals (provider-reported)",
-    );
-    assert.equal(ratios.supplementalVersion, 3);
-  } finally {
-    marketCapHandler = () => new Response("Unavailable", { status: 404 });
-  }
+
+test("REST fundamentals fill missing fields and preserve explicit provider zeroes", async () => {
+  const sections = [];
+  handler = async (url) => {
+    const p = new URL(url),
+      section = p.pathname.split("/").at(-1);
+    sections.push(section);
+    if (section === "key-ratios")
+      return response([
+        { name: "P/E", company_value: "22.96" },
+        { name: "Promoter holding", company_value: "0%" },
+      ]);
+    if (section === "share-holdings")
+      return response([
+        { category: "promoters", history: [{ period: "Mar 2026", value: 54 }] },
+      ]);
+    if (section === "corporate-actions")
+      return response([
+        { name: "Dividend", expiry_date: "01 Jan 2020", amount: 3 },
+      ]);
+    const meta = {
+      type: "consolidated",
+      units_in: "crore",
+      time_period: "yearly",
+    };
+    if (section === "income-statement")
+      return response({
+        ...meta,
+        income_statement: [
+          {
+            category: "net_profit",
+            history: [
+              { period: "Mar 2025", value: 40 },
+              { period: "Mar 2026", value: 50 },
+            ],
+          },
+        ],
+        full_statement: [
+          {
+            particular: "EPS - Basic",
+            history: [{ period: "Mar 2026", value: 4 }],
+          },
+        ],
+      });
+    return response({
+      ...meta,
+      history: [{ period: "Mar 2026", total_asset: 200, total_liability: 30 }],
+    });
+  };
+  const result = await (
+    await fetch(base + "/api/fundamentals/PCJEWELLER/key-ratios")
+  ).json();
+  assert.equal(result.ratios.pe, 22.96);
+  assert.equal(result.ratios.promoterHolding, 0);
+  assert.equal(result.ratios.trailingDividend, 0);
+  assert.equal(result.ratios.profitGrowth, 25);
+  assert.equal(result.ratios.eps, 4);
+  assert.equal(result.ratios.debtEquity, undefined);
+  assert.deepEqual(sections.sort(), [
+    "balance-sheet",
+    "corporate-actions",
+    "income-statement",
+    "key-ratios",
+    "share-holdings",
+  ]);
 });
 
 test("cache coalesces requests, errors are never cached", async () => {
@@ -325,6 +352,7 @@ test("long history chunks, sorts and deduplicates inclusive boundaries", async (
 });
 test("fundamentals use documented ISIN and statement query parameters", async () => {
   handler = async (url) => {
+    if (!String(url).endsWith("/key-ratios")) return response([]);
     assert.ok(String(url).includes("/v2/fundamentals/INE467B01029/key-ratios"));
     return response([{ name: "ROE", company_value: "20%" }]);
   };
@@ -367,123 +395,68 @@ test("twenty-year weekly history uses one upstream request", async () => {
   assert.equal(calls, 1);
 });
 
-test("missing and empty primary feeds still populate company and batch ratios from the fallback", async () => {
+test("incomplete REST statements preserve key ratios and report partial data", async () => {
   handler = async (url) =>
-    String(url).includes("INE075A01022") ? response([], 404) : response([]);
-  marketCapHandler = (url) => {
-    const symbol = String(url).includes("WIPRO") ? "WIPRO" : "LT";
-    return new Response(
-      `<span>NSE: ${symbol}</span><li><span class="name">Stock P/E</span><span class="number">18.5</span></li><li><span class="name">ROE</span><span class="number">16.2</span>%</li>`,
-    );
-  };
-  try {
-    const r = await fetch(base + "/api/fundamentals/WIPRO/key-ratios");
-    assert.equal(r.status, 200);
-    const result = await r.json();
-    assert.equal(result.ratios.pe, 18.5);
-    assert.equal(result.ratios.roe, 16.2);
-    assert.equal(result.ratios.peSource, "Screener.in");
-    assert.ok(result.warning);
-    assert.deepEqual(result.data, []);
-    const batch = await (await fetch(base + "/api/ratios?symbols=LT")).json();
-    assert.equal(batch.rows[0].ratios.pe, 18.5);
-    assert.deepEqual(batch.missing, []);
-  } finally {
-    marketCapHandler = () => new Response("Unavailable", { status: 404 });
-  }
+    url.pathname.endsWith("key-ratios")
+      ? response([{ name: "P/E", company_value: 14 }])
+      : response([], 404);
+  const batch = await (await fetch(base + "/api/ratios?symbols=LT")).json();
+  assert.equal(batch.rows[0].ratios.pe, 14);
+  assert.equal(batch.rows[0].partial, true);
+  assert.equal(batch.rows[0].ratios.promoterHolding, undefined);
 });
-
-test("overlapping requests await the same supplemental data instead of returning partial ratios", async () => {
-  handler = async () => response([{ name: "P/E", company_value: "20" }]);
+test("overlapping REST batches share all requests and explicit refresh updates ratios", async () => {
   let calls = 0;
-  marketCapHandler = async () => {
+  let pe = 20;
+  handler = async (url) => {
     calls++;
-    await new Promise((resolve) => setTimeout(resolve, 75));
-    return new Response(
-      '<span>NSE: ICICIBANK</span><li><span class="name">Market Cap</span><span class="number">1,000</span> Cr.</li>',
+    await new Promise((r) => setTimeout(r, 30));
+    return response(
+      url.pathname.endsWith("key-ratios")
+        ? [{ name: "P/E", company_value: pe }]
+        : [],
     );
   };
-  try {
-    const results = await Promise.all([
-      fetch(base + "/api/ratios?symbols=ICICIBANK"),
-      fetch(base + "/api/ratios?symbols=ICICIBANK"),
-    ]);
-    for (const r of results)
-      assert.equal((await r.json()).rows[0].ratios.marketCap, 1000);
-    assert.equal(calls, 1);
-  } finally {
-    marketCapHandler = () => new Response("Unavailable", { status: 404 });
-  }
+  const path = base + "/api/ratios?symbols=ICICIBANK";
+  const results = await Promise.all([fetch(path), fetch(path)]);
+  for (const result of results)
+    assert.equal((await result.json()).rows[0].ratios.pe, 20);
+  assert.equal(calls, 5);
+  pe = 22;
+  assert.equal(
+    (await (await fetch(path + "&refresh=1")).json()).rows[0].ratios.pe,
+    22,
+  );
+  assert.equal(calls, 10);
 });
-
-test("explicit refresh retries a failed supplement even during failure backoff", async () => {
-  handler = async () => response([{ name: "P/E", company_value: "15" }]);
-  marketCapHandler = () => new Response("Unavailable", { status: 404 });
-  const first = await (await fetch(base + "/api/ratios?symbols=SBIN")).json();
-  assert.equal(first.rows[0].ratios.marketCap, undefined);
-  marketCapHandler = () =>
-    new Response(
-      '<span>NSE: SBIN</span><li><span class="name">Market Cap</span><span class="number">2,000</span> Cr.</li>',
-    );
-  try {
-    const retried = await (
-      await fetch(base + "/api/ratios?symbols=SBIN&refresh=1")
-    ).json();
-    assert.equal(retried.rows[0].ratios.marketCap, 2000);
-  } finally {
-    marketCapHandler = () => new Response("Unavailable", { status: 404 });
-  }
-});
-
-test("an empty primary company description loads a source-labelled fallback", async () => {
+test("missing company profile remains unavailable and sector cap is never used as company cap", async () => {
   handler = async () =>
-    response({ company_profile: null, sector: "Financial Services" });
-  marketCapHandler = () =>
-    new Response(
-      '<span>NSE: MONEYVIEW</span><div class="sub show-more-box about"><p>A lending marketplace.<sup><a href="https://example.com">[1]</a></sup></p></div>',
-    );
-  try {
-    const r = await fetch(base + "/api/fundamentals/MONEYVIEW/profile");
-    assert.equal(r.status, 200);
-    const result = await r.json();
-    assert.equal(result.data.company_profile, "A lending marketplace.");
-    assert.equal(result.data.sector, "Financial Services");
-    assert.equal(result.data.company_profile_source, "Screener.in");
-    assert.ok(result.data.company_profile_url.includes("/MONEYVIEW/"));
-  } finally {
-    marketCapHandler = () => new Response("Unavailable", { status: 404 });
-  }
+    response({
+      company_profile: null,
+      sector_market_cap_inr: { value: 99999 },
+    });
+  const result = await (
+    await fetch(base + "/api/fundamentals/MONEYVIEW/profile")
+  ).json();
+  assert.equal(result.data.company_profile, null);
+  assert.equal(result.data.marketCap, undefined);
+  assert.equal(result.source, "Upstox Fundamentals");
 });
-
-test("a successful consolidated page without market cap falls back only for that field", async () => {
-  handler = async () => response([{ name: "P/E", company_value: "13" }]);
-  marketCapHandler = (url) =>
-    new Response(
-      String(url).includes("/consolidated/")
-        ? '<span>NSE: MOTISONS</span><li><span>ROE</span><span class="number">8</span>%</li>'
-        : '<span>NSE: MOTISONS</span><li><span>Market Cap</span><span class="number">1,023</span> Cr.</li><li><span>ROE</span><span class="number">9</span>%</li><li><span>ROCE</span><span class="number">18</span>%</li>',
-    );
-  try {
-    const data = await (
-      await fetch(base + "/api/ratios?symbols=MOTISONS")
-    ).json();
-    const { ratios } = data.rows[0];
-    assert.equal(ratios.marketCap, 1023);
-    assert.equal(ratios.marketCapBasis, "standalone");
-    assert.equal(
-      ratios.marketCapUrl,
-      "https://www.screener.in/company/MOTISONS/#top-ratios",
-    );
-    assert.equal(ratios.marketCapInputs.symbol, "MOTISONS");
-    assert.equal(ratios.roe, 8);
-    assert.equal(ratios.roeBasis, "consolidated");
-    assert.equal(ratios.pe, 13);
-    assert.equal(ratios.roce, undefined);
-  } finally {
-    marketCapHandler = () => new Response("Unavailable", { status: 404 });
-  }
+test("no other data provider is contacted on an authorization error", async () => {
+  handler = async () => response([], 401);
+  assert.equal((await fetch(base + "/api/ratios?symbols=SBIN")).status, 401);
 });
-
+test("REST contract search handles date strings and the exact standard underlying", () => {
+  const rows = crudeContracts([
+    {
+      ...mcxFixture,
+      asset_symbol: undefined,
+      underlying_symbol: "CRUDEOIL",
+      expiry: "2027-01-19",
+    },
+  ]);
+  assert.equal(rows[0].expiry, Date.parse("2027-01-19T23:59:59+05:30"));
+});
 test("MCX selection excludes mini and options and orders futures by expiry", () => {
   const list = crudeContracts([
     mcxFixture,

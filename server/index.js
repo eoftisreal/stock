@@ -1,13 +1,10 @@
-import { getOverview } from "./markets.js";
+import { getOverview, frontMonthCrude } from "./markets.js";
 import { marketCapitalisations } from "./capital.js";
 import express from "express";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import {
-  ingestProviderRatios,
-  PROVENANCE_VERSION,
-} from "../shared/fundamentals.js";
-import { FIELDS, normalizeQuote } from "../shared/screen.js";
-import { fetchSupplementalFundamentals } from "./market-cap.js";
+import { PROVENANCE_VERSION } from "../shared/fundamentals.js";
+import { normalizeQuote } from "../shared/screen.js";
+import { companyRatios } from "./rest-fundamentals.js";
 import dotenv from "dotenv";
 import { fileURLToPath } from "node:url";
 
@@ -148,135 +145,28 @@ const ratiosDiskCachePath = fileURLToPath(
 );
 const RATIO_DISK_TTL_MS = 24 * 60 * 60 * 1000;
 const ratioDiskCache = new Map();
-const marketCapAttempts = new Map();
-
-async function withSupplementalFundamentals(
-  stock,
-  ratios,
-  basis = "consolidated",
-  refresh = false,
-) {
-  if (
-    !refresh &&
-    ratios.supplementalVersion === 3 &&
-    ratios.supplementalBasis === basis
-  )
-    return ratios;
-  try {
-    const cached = ratioDiskCache.get(stock.symbol);
-    let supplemental =
-      !refresh &&
-      cached?.expires > Date.now() &&
-      cached.ratios?.supplementalVersion === 3 &&
-      cached.ratios?.supplementalBasis === basis
-        ? cached.ratios
-        : null;
-    if (!supplemental) {
-      const attemptKey = `${stock.symbol}:${basis}`;
-      const lastAttempt = marketCapAttempts.get(attemptKey);
-      if (!refresh && lastAttempt && Date.now() - lastAttempt < 10 * 60 * 1000)
-        return ratios;
-      supplemental = await fetchSupplementalFundamentals(
-        stock.symbol,
-        basis,
-        refresh,
-      );
-      marketCapAttempts.delete(attemptKey);
-    }
-    const merged = {
-      ...ratios,
-      provenanceVersion: PROVENANCE_VERSION,
-      supplementalVersion: supplemental.supplementalVersion,
-      supplementalBasis: basis,
-    };
-    for (const key of [
-      "marketCap",
-      "dividendYield",
-      "promoterHolding",
-      "pe",
-      "pb",
-      "roe",
-      "roce",
-      "opm",
-      "debtEquity",
-      "eps",
-      "salesGrowth",
-      "profitGrowth",
-    ]) {
-      if (merged[key] != null || supplemental[key] == null) continue;
-      merged[key] = supplemental[key];
-      for (const suffix of [
-        "Source",
-        "Url",
-        "RetrievedAt",
-        "AsOf",
-        "Basis",
-        "Unit",
-        "Inputs",
-        "State",
-      ]) {
-        if (supplemental[key + suffix] != null)
-          merged[key + suffix] = supplemental[key + suffix];
-      }
-    }
-    return merged;
-  } catch {
-    marketCapAttempts.set(`${stock.symbol}:${basis}`, Date.now());
-    // Keep usable Upstox ratios when the supplemental source is unavailable.
-    return ratios;
-  }
-}
-
 async function loadCompanyRatios(
   stock,
   basis = "consolidated",
   refresh = false,
 ) {
-  let data = [],
-    normalized = {},
-    upstreamError = null;
-  try {
-    if (refresh)
-      cache.delete(
-        `/v2/fundamentals/${encodeURIComponent(stock.key.split("|")[1])}/key-ratios`,
-      );
-    data = await upstoxGet(
-      `/v2/fundamentals/${encodeURIComponent(stock.key.split("|")[1])}/key-ratios`,
-    );
-    normalized = ingestProviderRatios(data, {
-      symbol: stock.symbol,
-      isin: stock.key.split("|")[1],
-      retrievedAt: new Date().toISOString(),
-    });
-  } catch (e) {
-    if ([401, 403, 429, 503].includes(e.status)) throw e;
-    upstreamError = e;
-    data = [];
-  }
-  const ratios = await withSupplementalFundamentals(
-    stock,
-    normalized,
-    basis,
-    refresh,
-  );
+  const result = await companyRatios(stock, basis, (path) => {
+    if (refresh) cache.delete(path);
+    return upstoxGet(path);
+  });
   if (
-    upstreamError &&
-    !Object.entries(ratios).some(
-      ([key, value]) =>
-        Object.hasOwn(FIELDS, key) &&
-        typeof value === "number" &&
-        Number.isFinite(value),
-    )
-  )
-    throw upstreamError;
-  return {
-    data,
-    ratios,
-    source: upstreamError ? "Screener.in" : "Upstox Fundamentals",
-    warning: upstreamError
-      ? "Upstox ratios are unavailable for this company; showing available supplemental company data."
-      : null,
-  };
+    process.env.NODE_ENV !== "test" &&
+    basis === "consolidated" &&
+    !result.partial
+  ) {
+    ratioDiskCache.set(stock.symbol, {
+      ratios: result.ratios,
+      retrievedAt: new Date().toISOString(),
+      expires: Date.now() + RATIO_DISK_TTL_MS,
+    });
+    scheduleRatioCacheFlush();
+  }
+  return result;
 }
 
 if (process.env.NODE_ENV !== "test") {
@@ -321,6 +211,27 @@ class ApiError extends Error {
   }
 }
 
+// Limit each statement endpoint independently across concurrent tabs and batches.
+const windows = new Map();
+async function paceFundamentals(path) {
+  if (process.env.NODE_ENV === "test" || !path.startsWith("/v2/fundamentals/"))
+    return;
+  const section = path.split("?")[0].split("/").at(-1);
+  const times = windows.get(section) || [];
+  const now = Date.now();
+  while (times.length && times[0] <= now - 1800000) times.shift();
+  const next = Math.max(now, (times.at(-1) || 0) + 135);
+  if (times.length >= 1950 || next - now > 15000)
+    throw new ApiError(
+      "Financial data is busy. Try again later.",
+      429,
+      "FUNDAMENTAL_LIMIT",
+    );
+  times.push(next);
+  windows.set(section, times);
+  if (next > now)
+    await new Promise((resolve) => setTimeout(resolve, next - now));
+}
 async function rawUpstoxGet(path) {
   if (!TOKEN_CONFIGURED) {
     throw new ApiError(
@@ -330,6 +241,7 @@ async function rawUpstoxGet(path) {
     );
   }
 
+  await paceFundamentals(path);
   let response;
   try {
     response = await fetch(new URL(path, API_ORIGIN), {
@@ -576,23 +488,26 @@ app.get("/api/quotes", async (req, res, next) => {
 
 app.get("/api/market-overview", async (_req, res, next) => {
   try {
-    const result = await getOverview(async (instruments) => {
-      const path = quotePath(instruments.map((item) => item.key).join(","));
-      const data = await upstoxGet(path);
-      const quotes = instruments.map((item) =>
-        quoteForInstrument(data, item.key),
-      );
-      if (quotes.every((q) => q?.prev_close_price > 0)) return quotes;
-      // The index feed may omit prev_close_price. The LTP endpoint supplies
-      // yesterday's close as cp. Preserve full quotes on a partial failure.
-      const ltp = await upstoxGet(path.replace("/quotes?", "/ltp?")).catch(
-        () => null,
-      );
-      return instruments.map(({ key }, i) => {
-        const last = quoteForInstrument(ltp, key);
-        return quotes[i] ? { ...quotes[i], cp: last?.cp } : last;
-      });
-    });
+    const result = await getOverview(
+      async (instruments) => {
+        const path = quotePath(instruments.map((item) => item.key).join(","));
+        const data = await upstoxGet(path);
+        const quotes = instruments.map((item) =>
+          quoteForInstrument(data, item.key),
+        );
+        if (quotes.every((q) => q?.prev_close_price > 0)) return quotes;
+        // The index feed may omit prev_close_price. The LTP endpoint supplies
+        // yesterday's close as cp. Preserve full quotes on a partial failure.
+        const ltp = await upstoxGet(path.replace("/quotes?", "/ltp?")).catch(
+          () => null,
+        );
+        return instruments.map(({ key }, i) => {
+          const last = quoteForInstrument(ltp, key);
+          return quotes[i] ? { ...quotes[i], cp: last?.cp } : last;
+        });
+      },
+      () => frontMonthCrude(upstoxGet),
+    );
     res.json(result);
   } catch (e) {
     next(e);
@@ -631,11 +546,6 @@ app.get("/api/ratios", async (req, res, next) => {
           diskEntry &&
           diskEntry.expires > Date.now()
         ) {
-          diskEntry.ratios = await withSupplementalFundamentals(
-            stock,
-            diskEntry.ratios,
-          );
-          scheduleRatioCacheFlush();
           rows.push({
             symbol: stock.symbol,
             ratios: diskEntry.ratios,
@@ -646,21 +556,18 @@ app.get("/api/ratios", async (req, res, next) => {
         }
 
         try {
-          const { ratios, warning } = await loadCompanyRatios(
+          const { ratios, warning, partial } = await loadCompanyRatios(
             stock,
             "consolidated",
             req.query.refresh === "1",
           );
-          const retrievedAt = new Date().toISOString();
-          rows.push({ symbol: stock.symbol, ratios, retrievedAt, warning });
-          if (process.env.NODE_ENV !== "test") {
-            ratioDiskCache.set(stock.symbol, {
-              ratios,
-              retrievedAt,
-              expires: Date.now() + RATIO_DISK_TTL_MS,
-            });
-            scheduleRatioCacheFlush();
-          }
+          rows.push({
+            symbol: stock.symbol,
+            ratios,
+            retrievedAt: new Date().toISOString(),
+            warning,
+            partial,
+          });
         } catch (e) {
           if ([401, 403, 429, 503].includes(e.status)) {
             fatalError = e;
@@ -716,72 +623,21 @@ app.get("/api/fundamentals/:symbol/:section", async (req, res, next) => {
       section === "key-ratios"
         ? await loadCompanyRatios(stock, basis, req.query.refresh === "1")
         : null;
-    if (req.query.refresh === "1")
-      cache.delete(
-        path +
-          (section === "profile"
-            ? ""
-            : `?type=${basis}${section === "income-statement" ? `&time_period=${period}` : ""}&fs=true`),
-      );
-    let profileError = null;
-    let data;
-    try {
-      data = ratioResult
-        ? ratioResult.data
-        : await upstoxGet(
-            path +
-              (section === "profile" || section === "key-ratios"
-                ? ""
-                : `?type=${basis}${section === "income-statement" ? `&time_period=${period}` : ""}&fs=true`),
-          );
-    } catch (e) {
-      if (section !== "profile" || [401, 403, 429, 503].includes(e.status))
-        throw e;
-      profileError = e;
-      data = {};
-    }
-    let profileSource = null;
-    if (section === "profile" && !data?.company_profile) {
-      try {
-        const supplemental = await fetchSupplementalFundamentals(
-          stock.symbol,
-          basis,
-          req.query.refresh === "1",
-        );
-        if (supplemental.companyProfile) {
-          data = {
-            ...data,
-            company_profile: supplemental.companyProfile,
-            company_profile_source: supplemental.companyProfileSource,
-            company_profile_url: supplemental.companyProfileUrl,
-          };
-          profileSource = supplemental.companyProfileSource;
-        }
-      } catch {
-        /* Keep the remaining profile fields if the fallback is unavailable. */
-      }
-    }
-    if (profileError && !data?.company_profile) throw profileError;
+    const request =
+      path +
+      (section === "profile"
+        ? ""
+        : `?type=${basis}${section === "income-statement" ? `&time_period=${period}` : ""}&fs=true`);
+    if (!ratioResult && req.query.refresh === "1") cache.delete(request);
+    const data = ratioResult ? ratioResult.data : await upstoxGet(request);
     const retrievedAt = new Date().toISOString();
-    let parsedRatios;
-    if (section === "key-ratios") {
-      parsedRatios = ratioResult.ratios;
-      if (process.env.NODE_ENV !== "test") {
-        ratioDiskCache.set(stock.symbol, {
-          ratios: parsedRatios,
-          retrievedAt,
-          expires: Date.now() + RATIO_DISK_TTL_MS,
-        });
-        scheduleRatioCacheFlush();
-      }
-    }
     res.json({
       symbol: stock.symbol,
-      source: profileSource || ratioResult?.source || "Upstox Fundamentals",
+      source: "Upstox Fundamentals",
       ...(ratioResult?.warning ? { warning: ratioResult.warning } : {}),
       retrievedAt,
       data,
-      ...(section === "key-ratios" ? { ratios: parsedRatios } : {}),
+      ...(section === "key-ratios" ? { ratios: ratioResult.ratios } : {}),
     });
   } catch (e) {
     next(e);
@@ -802,6 +658,9 @@ app.get("/api/instruments", async (_req, res) => {
         ...metadata,
         ...(cap > 0
           ? {
+              issuedShares: snapshot.issuedShares[key.split("|")[1]],
+              sharesAsOf: snapshot.day,
+              sharesUrl: snapshot.urls[0],
               marketCap: cap,
               marketCapSource: "NSE close × issued shares",
               marketCapAsOf: snapshot.day,

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { FIELDS } from "../shared/screen.js";
 import { groups, compareMetric } from "../shared/comparison.js";
-import { metricProvenance } from "../shared/fundamentals.js";
+import { displayMetric } from "./utils.js";
 import { fmt, fmtCompact, formatAsOfTime } from "./utils.js";
 import "./compare.css";
 
@@ -88,7 +88,7 @@ function CompanyPicker({ catalog, selected, onToggle }) {
 }
 
 function sourceDetails(row, field) {
-  const info = metricProvenance(row, field);
+  const info = displayMetric(row, field);
   const period = /^\d{4}-\d\d-\d\dT/.test(info.period)
     ? formatAsOfTime(info.period)
     : info.period;
@@ -110,7 +110,7 @@ function sourceDetails(row, field) {
       )}
       {info.review && <div>{info.review.reason}</div>}
       <details>
-        <summary>Raw source record</summary>
+        <summary>Calculation details</summary>
         <pre>{JSON.stringify(info, null, 2)}</pre>
       </details>
     </div>

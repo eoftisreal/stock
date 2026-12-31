@@ -1,4 +1,3 @@
-import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 
 const archive = "https://nsearchives.nseindia.com/";
@@ -41,7 +40,8 @@ export function capitalSnapshot(day, securities, prices) {
     )
       shares.set(symbol + "|" + series, { issued, isin });
   }
-  const caps = Object.create(null);
+  const caps = Object.create(null),
+    issuedShares = Object.create(null);
   for (const line of trades) {
     const cells = line.split(",").map((s) => s.trim());
     const [symbol, series, date] = cells;
@@ -52,55 +52,14 @@ export function capitalSnapshot(day, securities, prices) {
       throw Error("Mismatched trading date");
     const cap = (stock.issued * close) / 1e7;
     caps[stock.isin] = Number(cap.toFixed(4));
+    issuedShares[stock.isin] = stock.issued;
   }
-  return { day, caps };
+  return { day, caps, issuedShares };
 }
 
-let current;
-try {
-  current = JSON.parse(
-    readFileSync(new URL("../data/market-caps.json", import.meta.url), "utf8"),
-  );
-} catch {
-  /* A new install can also bootstrap from the exchange. */
-}
-let pending,
-  checkAt = 0;
-async function refresh() {
-  // Allow time for the end-of-day reports to be published in India.
-  const session = new Date(Date.now() + 330 * 60000);
-  if (session.getUTCHours() < 19) session.setUTCDate(session.getUTCDate() - 1);
-  const signal = AbortSignal.timeout(6500);
-  for (let i = 0; i < 7; i++, session.setUTCDate(session.getUTCDate() - 1)) {
-    const day = session.toISOString().slice(0, 10);
-    if (day <= current?.day) return;
-    if ([0, 6].includes(session.getUTCDay())) continue;
-    const [issues, prices] = reportUrls(day);
-    const close = await fetch(prices, { signal });
-    if (close.status === 404) continue;
-    if (!close.ok) return;
-    const file = await fetch(issues, { signal });
-    if (!file.ok) return;
-    const bytes = Buffer.from(await file.arrayBuffer());
-    const csv = (bytes[0] === 31 ? gunzipSync(bytes) : bytes).toString("utf8");
-    const snapshot = capitalSnapshot(day, csv, await close.text());
-    if (Object.keys(snapshot.caps).length > 1800) current = snapshot;
-    return;
-  }
-}
-
-export async function marketCapitalisations() {
-  if (process.env.NODE_ENV !== "test" && Date.now() >= checkAt) {
-    pending ??= refresh()
-      .catch(() =>
-        console.warn("NSE reports unavailable. Keeping dated market caps."),
-      )
-      .finally(() => {
-        checkAt = Date.now() + 3600000;
-        pending = null;
-      });
-    await pending;
-  }
-  if (!current) return null;
-  return { ...current, urls: reportUrls(current.day) };
+const snapshot = JSON.parse(
+  readFileSync(new URL("../data/market-caps.json", import.meta.url), "utf8"),
+);
+export function marketCapitalisations() {
+  return { ...snapshot, urls: reportUrls(snapshot.day) };
 }

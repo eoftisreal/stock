@@ -276,8 +276,8 @@ test("score formula matches independently calculated factor weights", () => {
 test("unchanged values retain original attribution across partial updates and JSON caches", () => {
   const original = {
     eps: -288200,
-    epsSource: "Screener.in",
-    epsUrl: "https://www.screener.in/company/VISL/consolidated/#profit-loss",
+    epsSource: "Imported filing",
+    epsUrl: "https://example.org/company/VISL/filing",
     epsAsOf: "Mar 2026",
     epsBasis: "consolidated",
     epsUnit: "₹",
@@ -296,7 +296,7 @@ test("unchanged values retain original attribution across partial updates and JS
     epsSource: "Different source",
     epsAsOf: "New period",
   });
-  assert.equal(unavailable.epsSource, "Screener.in");
+  assert.equal(unavailable.epsSource, "Imported filing");
   assert.equal(unavailable.epsAsOf, "Mar 2026");
   assert.equal(
     mergeStockData(updated, { eps: 3 }).epsSource,

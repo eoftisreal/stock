@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  parseMarketCap,
-  parseSupplementalFundamentals,
-} from "../server/market-cap.js";
+import { dividends, ownership } from "../server/rest-fundamentals.js";
 import {
   compileQuery,
   evaluateScreen,
@@ -116,124 +113,76 @@ test("fundamentals preserve percent units and unavailable ratios", () => {
   assert.throws(() => normalizeRatios({}));
 });
 
-test("company market cap requires a matching NSE symbol and explicit crore units", () => {
-  const html =
-    '<span>NSE: M&amp;M</span><li><span class="name">Market Cap</span><span class="number">1,23,456.78</span> Cr.</li>';
-  assert.equal(parseMarketCap(html, "M&M"), 123456.78);
-  assert.equal(parseMarketCap(html, "TCS"), null);
-  assert.equal(parseMarketCap(html.replace("Cr.", "USD"), "M&M"), null);
+test("dated issued shares update capitalization from prices and preserve imported values", () => {
+  const row = {
+    issuedShares: 20000000,
+    sharesAsOf: "2026-12-30",
+    marketCap: 240,
+    marketCapSource: "NSE close × issued shares",
+  };
+  assert.equal(mergeStockData(row, { price: 140 }).marketCap, 280);
+  assert.equal(mergeStockData(row, { price: null }).marketCap, 240);
   assert.equal(
-    parseMarketCap(html.replace("Market Cap", "Sector Market Cap"), "M&M"),
-    null,
-  );
-  assert.equal(parseMarketCap(html.replace("1,23,456.78", "0"), "M&M"), null);
-  assert.equal(parseMarketCap("<html>Rate limited</html>", "TCS"), null);
-});
-
-test("supplemental fields preserve zero dividends and use the latest shareholding quarter", () => {
-  const html =
-    '<span>NSE: PCJEWELLER</span><li><span class="name">Dividend Yield</span><span class="number">0.00</span>%</li><div id="quarterly-shp"><table><thead><tr><th></th><th>Sep 2026</th><th>Jun 2026</th></tr></thead><tbody><tr><td><button>Promoters&nbsp;<span>+</span></button></td><td>39.11%</td><td>38.50%</td></tr></tbody></table></div>';
-  assert.deepEqual(parseSupplementalFundamentals(html, "PCJEWELLER"), {
-    dividendYield: 0,
-    promoterHolding: 39.11,
-    promoterHoldingAsOf: "Sep 2026",
-  });
-  assert.deepEqual(parseSupplementalFundamentals(html, "TCS"), {});
-  assert.equal(
-    parseSupplementalFundamentals(html.replace("39.11%", "—"), "PCJEWELLER")
-      .promoterHolding,
-    undefined,
-  );
-  assert.equal(
-    parseSupplementalFundamentals(html.replace("39.11%", "101%"), "PCJEWELLER")
-      .promoterHolding,
-    undefined,
-  );
-  assert.equal(
-    parseSupplementalFundamentals(html.replace("39.11%", "0.00%"), "PCJEWELLER")
-      .promoterHolding,
-    0,
-  );
-  assert.equal(
-    parseSupplementalFundamentals(
-      html.replace("Promoters", "Public"),
-      "PCJEWELLER",
-    ).promoterHolding,
-    undefined,
-  );
-  assert.equal(
-    parseSupplementalFundamentals(
-      html.replace('class="number">0.00', 'class="number">—'),
-      "PCJEWELLER",
-    ).dividendYield,
-    undefined,
-  );
-  assert.equal(
-    explainFundamental("dividendYield", 0).statusLabel,
-    "No Dividend Yield",
-  );
-  assert.equal(
-    explainFundamental("dividendYield", null).statusLabel,
-    "Data unavailable",
+    mergeStockData(row, {
+      price: 140,
+      marketCap: 290,
+      marketCapSource: "Import",
+    }).marketCap,
+    290,
   );
 });
-
-test("fallback matrix reads explicit annual rows, trailing EPS and borrowings without inventing missing values", () => {
-  const html = `<span>NSE: TEST</span>
-  <li><span class="name">Market Cap</span><span class="number">1,000</span> Cr.</li>
-  <li><span class="name">Stock P/E</span><span class="number">-12.5</span></li>
-  <section id="profit-loss">Consolidated Figures in Rs. Crores<table>
-  <tr><th></th><th>Mar 2024</th><th>Mar 2025</th><th>Mar 2026</th><th>TTM</th></tr>
-  <tr><td>Sales +</td><td>100</td><td>200</td><td>300</td><td>350</td></tr>
-  <tr><td>OPM %</td><td>-5%</td><td>10%</td><td>20%</td><td>25%</td></tr>
-  <tr><td>Net Profit +</td><td>-10</td><td>-5</td><td>5</td><td>8</td></tr>
-  <tr><td>EPS in Rs</td><td>-1</td><td>-0.5</td><td>0.5</td><td>0.8</td></tr></table></section>
-  <section id="balance-sheet">Consolidated Figures in Rs. Crores<table>
-  <tr><th></th><th>Mar 2026</th><th>Sep 2026</th></tr>
-  <tr><td>Equity Capital</td><td>10</td><td>10</td></tr>
-  <tr><td>Reserves</td><td>80</td><td>90</td></tr>
-  <tr><td>Borrowings +</td><td>50</td><td>0</td></tr>
-  <tr><td>Other Liabilities +</td><td>100</td><td>999</td></tr></table></section>`;
-  const data = parseSupplementalFundamentals(html, "TEST");
-  assert.equal(data.pe, -12.5);
-  assert.equal(data.salesGrowth, 50);
-  assert.equal(data.profitGrowth, 200);
-  assert.equal(data.opm, 20);
-  assert.equal(data.eps, 0.8);
-  assert.equal(data.epsAsOf, "TTM");
-  assert.equal(data.debtEquity, 0);
-  assert.equal(data.pb, 10);
-  assert.equal(data.pbAsOf, "Sep 2026");
-  assert.equal(data.roe, undefined);
+test("REST dividends use past ex-dates once and avoid unadjusted split periods", () => {
+  const today = "2026-12-31T08:00:00Z";
+  const event = { name: "Dividend", expiry_date: "14 Aug 2026", amount: 5 };
+  const records = [
+    event,
+    event,
+    { ...event, expiry_date: "01 Jan 2027" },
+    { ...event, expiry_date: "31 Dec 2025" },
+  ];
+  const row = dividends(records, today);
+  assert.equal(row.trailingDividend, 5);
+  assert.equal(mergeStockData(row, { price: 200 }).dividendYield, 2.5);
+  assert.equal(mergeStockData(row, { price: 100 }).dividendYield, 5);
   assert.equal(
-    parseSupplementalFundamentals(
-      html.replace("<td>Borrowings +</td>", "<td>Deposits</td>"),
-      "TEST",
-    ).debtEquity,
+    dividends(
+      [...records, { name: "Split", expiry_date: "30 Sep 2026" }],
+      today,
+    ).trailingDividend,
     undefined,
   );
-  assert.equal(
-    parseSupplementalFundamentals(
-      html.replaceAll("Rs. Crores", "USD million"),
-      "TEST",
-    ).pb,
-    undefined,
-  );
-  assert.equal(
-    parseSupplementalFundamentals(
-      html.replaceAll("Mar 2025", "Mar 2023"),
-      "TEST",
-    ).salesGrowth,
-    undefined,
+  assert.deepEqual(dividends([], today), {});
+});
+test("REST ownership requires promoters for the most recent reported quarter", () => {
+  const rows = [
+    {
+      category: "promoters",
+      history: [
+        { period: "Jun 2026", value: 51 },
+        { period: "Sep 2026", value: 0 },
+      ],
+    },
+  ];
+  const result = ownership(rows, "now");
+  assert.equal(result.promoterHolding, 0);
+  assert.equal(result.promoterHoldingAsOf, "Sep 2026");
+  assert.deepEqual(
+    ownership(
+      [
+        ...rows,
+        { category: "public", history: [{ period: "Dec 2026", value: 60 }] },
+      ],
+      "now",
+    ),
+    {},
   );
 });
-
 test("partial quote and ratio updates retain last available fields and accept explicit zero", () => {
   const previous = {
     price: 100,
     marketCap: 4000,
     pe: 20,
-    peSource: "Screener.in",
+    peSource: "Imported data",
     peAsOf: "Mar 2026",
     dividendYield: 2,
   };
@@ -246,7 +195,7 @@ test("partial quote and ratio updates retain last available fields and accept ex
   assert.equal(next.price, 100);
   assert.equal(next.marketCap, 4000);
   assert.equal(next.pe, 20);
-  assert.equal(next.peSource, "Screener.in");
+  assert.equal(next.peSource, "Imported data");
   assert.equal(next.dividendYield, 0);
   const replaced = mergeStockData(previous, { pe: 21 });
   assert.equal(replaced.pe, 21);

@@ -23,13 +23,15 @@ import {
   metricState,
   csvExport,
 } from "../shared/screen.js";
-import { mergeStockData, metricProvenance } from "../shared/fundamentals.js";
+import { mergeStockData, PROVENANCE_VERSION } from "../shared/fundamentals.js";
 import { FUND_FIELDS, stageImportPreview } from "../shared/import.js";
 import {
   api,
   download,
   fmt,
   fmtCompact,
+  displayMetric,
+  metricDetails,
   fmtDelta,
   formatAsOfTime,
   buildSparklinePoints,
@@ -345,7 +347,7 @@ function SignalDetails({ stock, signal, onDismiss }) {
             <span className={`signal-pill ${tone}`}>{text}</span>
             <p>{rule}</p>
             {fields.map((field) => {
-              const info = metricProvenance(stock, field);
+              const info = displayMetric(stock, field);
               const period = /^\d{4}-\d\d-\d\dT/.test(info.period)
                 ? formatAsOfTime(info.period)
                 : info.period;
@@ -405,7 +407,7 @@ export default function App() {
       initialCachedMap("stockscope.quotes.v5"),
     ),
     [ratios, setRatios] = useState(() =>
-      initialCachedMap("stockscope.ratios.v6"),
+      initialCachedMap("stockscope.ratios.v7"),
     ),
     [lastQuoteFetch, setLastQuoteFetch] = useState(null),
     [health, setHealth] = useState(null),
@@ -437,7 +439,6 @@ export default function App() {
     ),
     [company, setCompany] = useState(initialRoute.company),
     [screenName, setScreenName] = useState(""),
-    [diagnostic, setDiagnostic] = useState(null),
     // Progressive Disclosure UI states
     [cmdOpen, setCmdOpen] = useState(false),
     [cmdInput, setCmdInput] = useState(""),
@@ -608,7 +609,8 @@ export default function App() {
   useEffect(() => {
     const t = setTimeout(() => {
       try {
-        localStorage.setItem("stockscope.ratios.v6", JSON.stringify(ratios));
+        localStorage.removeItem("stockscope.ratios.v6");
+        localStorage.setItem("stockscope.ratios.v7", JSON.stringify(ratios));
       } catch {}
     }, 400);
     return () => clearTimeout(t);
@@ -873,14 +875,9 @@ export default function App() {
           count: data.rows.length,
           missing: Array.isArray(data.missing) ? data.missing.length : 0,
           partialError: data.partialError,
-          // A valid supplement can legitimately omit fields. Only retry when
-          // the supplemental request itself failed to supply a record.
           retryable: data.rows
-            .filter(
-              ({ ratios }) =>
-                ratios?.marketCap == null && !ratios?.supplementalVersion,
-            )
-            .map(({ symbol }) => symbol),
+            .filter((item) => item.partial)
+            .map((item) => item.symbol),
         };
       }
     } catch (e) {
@@ -943,7 +940,7 @@ export default function App() {
       .filter(
         (r) =>
           !isFund(r) &&
-          (r.supplementalVersion !== 3 ||
+          (r.provenanceVersion !== PROVENANCE_VERSION ||
             needsCoreData(r) ||
             !(Date.parse(r.ratioRetrievedAt) > Date.now() - 86400000)) &&
           !attemptedRatioSymbols.current.has(r.symbol),
@@ -958,7 +955,7 @@ export default function App() {
     (async () => {
       try {
         const retry = [];
-        // Return the first rows quickly while the supplemental source is paced.
+        // Render the first rows while the remaining statements load.
         for (let i = 0; i < missingVisible.length; i += 6) {
           if (c.signal.aborted) break;
           const batch = await fetchRatioBatch(
@@ -1220,7 +1217,7 @@ export default function App() {
                     .map((r) => r.symbol),
                 ),
               ];
-        const BATCH_SIZE = kind === "missing" ? 6 : 25;
+        const BATCH_SIZE = kind === "missing" ? 6 : 12;
 
         for (let i = 0; i < queue.length; i += BATCH_SIZE) {
           if (c.signal.aborted) break;
@@ -1229,7 +1226,11 @@ export default function App() {
           setProgress(
             `${Math.min(i + slice.length, queue.length)} / ${queue.length}`,
           );
-          const batchRes = await fetchRatioBatch(slice, c.signal, true);
+          const batchRes = await fetchRatioBatch(
+            slice,
+            c.signal,
+            kind === "missing",
+          );
           count += batchRes.count;
           missing += batchRes.missing;
           if (batchRes.partialError) throw Error(batchRes.partialError);
@@ -1322,16 +1323,6 @@ export default function App() {
     setStagedPreview(null);
     setWizardStep(1);
     setMessage("Reverted to previous fundamentals dataset.");
-  }
-
-  async function diagnose() {
-    setDiagnostic({ message: "Checking quote and candle access…" });
-    try {
-      const r = await fetch("/api/diagnostics");
-      setDiagnostic(await r.json());
-    } catch {
-      setDiagnostic({ error: "Could not contact the StockScope API." });
-    }
   }
 
   const coverage = screening.evaluated,
@@ -1521,11 +1512,8 @@ export default function App() {
             {(tab !== "Compare" || company) && (
               <button
                 className={`provenance-pill ${health?.tokenConfigured && priced > 0 ? "ok" : ""}`}
-                onClick={() =>
-                  health?.tokenConfigured
-                    ? load("quotes")
-                    : setTab("Data & setup")
-                }
+                disabled={!health?.tokenConfigured}
+                onClick={() => load("quotes")}
                 title={`Quotes retrieved: ${asOfStamp || "time unknown"}. Active-rule coverage: ${screening.evaluated} evaluated, ${screening.notEvaluated.length} not evaluated. Click to refresh quotes.`}
               >
                 <i />
@@ -1534,8 +1522,8 @@ export default function App() {
                     ? "Syncing Visible P/E & ROE…"
                     : priced > 0
                       ? "Quotes loaded · see data coverage"
-                      : "Token Ready · Click to Fetch Quotes"
-                  : "Setup Needed · Configure Token"}
+                      : "Refresh quotes"
+                  : "Quotes unavailable"}
               </button>
             )}
           </div>
@@ -1939,7 +1927,7 @@ export default function App() {
                           (marketOverviewLoading
                             ? "Loading live quote…"
                             : !health?.tokenConfigured
-                              ? "Configure Upstox access to load quotes"
+                              ? "Quotes unavailable"
                               : marketOverviewError || "Quote unavailable");
                         return (
                           <div
@@ -2695,11 +2683,11 @@ export default function App() {
                             {rows
                               .filter((r) => !isFund(r) && r.marketCap > 0)
                               .length.toLocaleString("en-IN")}{" "}
-                            companies in this universe have market cap data. NSE
-                            closing estimates from{" "}
+                            companies in this universe have market cap data.
+                            Estimates use issued shares from{" "}
                             {catalog.find((r) => r.marketCapAsOf).marketCapAsOf}{" "}
-                            fill gaps until company figures load. Unavailable
-                            values sort last.
+                            and the latest available price or that day's close.
+                            Unavailable values sort last.
                           </p>
                         )}
                         <p>
@@ -2877,15 +2865,7 @@ export default function App() {
                                           title={
                                             isFund(r) && !quoteFields.has(k)
                                               ? "Company fundamentals do not apply to funds."
-                                              : k === "marketCap"
-                                                ? r.marketCapSource
-                                                  ? `Company market cap in ₹ crore · ${r.marketCapSource}${r.marketCapAsOf ? " · as of " + r.marketCapAsOf : ""}${r.marketCapRetrievedAt ? " · retrieved " + formatAsOfTime(r.marketCapRetrievedAt) : ""}`
-                                                  : r.marketCap != null
-                                                    ? "Company market cap in ₹ crore"
-                                                    : "Company market cap unavailable. Retry loading ratios or import marketCap in ₹ crore."
-                                                : JSON.stringify(
-                                                    metricProvenance(r, k),
-                                                  )
+                                              : metricDetails(r, k)
                                           }
                                         >
                                           {isFund(r) && !quoteFields.has(k) ? (
@@ -3280,42 +3260,12 @@ export default function App() {
                 </section>
 
                 <section className="panel">
-                  <p className="eyebrow">01 / UPSTOX API CONNECTION</p>
-                  <h2>Broker & Market Feed Diagnostics</h2>
+                  <h2>Workspace backup</h2>
                   <p className="muted tiny">
-                    Set the token in your Render service’s Environment settings
-                    or in the local <code>.env</code> file. Redeploy on Render
-                    or restart the local server after changing it.
+                    {catalog.length.toLocaleString("en-IN")} instruments in the
+                    catalogue. Save a copy of your watchlist, screens, notes and
+                    imported data.
                   </p>
-                  <pre>UPSTOX_ACCESS_TOKEN=your_token_here</pre>
-                  <p>
-                    Status:{" "}
-                    <b>
-                      {health?.tokenConfigured
-                        ? "Token configured in backend"
-                        : "Missing or placeholder token"}
-                    </b>
-                  </p>
-                  <button className="primary" onClick={diagnose}>
-                    Test API Access
-                  </button>
-                  {diagnostic && (
-                    <pre className="diagnostic">
-                      {JSON.stringify(diagnostic, null, 2)}
-                    </pre>
-                  )}
-                </section>
-
-                <section className="panel">
-                  <p className="eyebrow">02 / CATALOGUE & WORKSPACE BACKUP</p>
-                  <h2>Instrument Sync & Browser Snapshots</h2>
-                  <p className="muted tiny">
-                    {catalog.length.toLocaleString("en-IN")} NSE EQ instruments
-                    currently active. Run the sync command locally, then deploy
-                    the updated <code>data/instruments.json</code> to Render or
-                    restart your local server.
-                  </p>
-                  <pre>npm run sync:instruments</pre>
                   <div className="actions" style={{ marginTop: 14 }}>
                     <button
                       className="primary"
@@ -3342,7 +3292,7 @@ export default function App() {
                         setRatios({});
                         attemptedRatioSymbols.current.clear();
                         try {
-                          localStorage.removeItem("stockscope.ratios.v6");
+                          localStorage.removeItem("stockscope.ratios.v7");
                         } catch {}
                         setMessage("Cleared cached browser ratios.");
                       }}

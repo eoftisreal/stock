@@ -1,7 +1,10 @@
-import { gunzipSync } from "node:zlib";
-
-const mcxFile =
-  "https://assets.upstox.com/market-quote/instruments/exchange/MCX.json.gz";
+import { readFileSync } from "node:fs";
+const fallback = JSON.parse(
+  readFileSync(
+    new URL("../data/crude-contracts.json", import.meta.url),
+    "utf8",
+  ),
+);
 const indices = [
   { id: "nifty-50", label: "NIFTY 50", key: "NSE_INDEX|Nifty 50", unit: "pts" },
   { id: "sensex", label: "SENSEX", key: "BSE_INDEX|SENSEX", unit: "pts" },
@@ -16,6 +19,17 @@ const crude = { id: "crude-oil", label: "CRUDE OIL", unit: "₹/bbl" };
 
 export function crudeContracts(items) {
   return items
+    .map((item) => ({
+      ...item,
+      asset_symbol:
+        item.asset_symbol ??
+        item.underlying_symbol ??
+        item.trading_symbol?.split(" ")[0],
+      expiry:
+        typeof item.expiry === "string"
+          ? Date.parse(item.expiry + "T23:59:59+05:30")
+          : item.expiry,
+    }))
     .filter(
       (item) =>
         item.segment === "MCX_FO" &&
@@ -28,35 +42,23 @@ export function crudeContracts(items) {
     .sort((a, b) => a.expiry - b.expiry);
 }
 
-let contracts = [],
-  nextCheck = 0,
-  pending;
-async function refreshContracts() {
-  try {
-    const res = await fetch(mcxFile, { signal: AbortSignal.timeout(6000) });
-    if (!res.ok) throw Error("MCX catalogue unavailable");
-    const bytes = Buffer.from(await res.arrayBuffer());
-    const items = JSON.parse(
-      (bytes[0] === 31 ? gunzipSync(bytes) : bytes).toString("utf8"),
-    );
-    const list = crudeContracts(items);
-    if (!list.some((c) => c.expiry > Date.now()))
-      throw Error("No current contracts");
-    contracts = list;
-    nextCheck = Date.now() + 6 * 60 * 60 * 1000;
-  } catch {
-    // Keep the last valid list during a brief outage, without using expired keys.
-    nextCheck = Date.now() + 60000;
+let contracts = fallback,
+  checkAt = 0;
+export async function frontMonthCrude(get) {
+  if (Date.now() >= checkAt) {
+    try {
+      const rows = await get(
+        "/v2/instruments/search?query=CRUDEOIL&exchanges=MCX&segments=FUT&instrument_types=FUT&records=30",
+      );
+      const found = crudeContracts(rows).filter((r) => r.expiry > Date.now());
+      if (!found.length) throw Error("No current contract");
+      contracts = found;
+      checkAt = Date.now() + 6 * 3600000;
+    } catch {
+      checkAt = Date.now() + 60000;
+    }
   }
-}
-export async function frontMonthCrude() {
-  if (Date.now() >= nextCheck) {
-    pending ??= refreshContracts().finally(() => {
-      pending = null;
-    });
-    await pending;
-  }
-  return contracts.find((item) => item.expiry > Date.now());
+  return contracts.find((c) => c.expiry > Date.now());
 }
 
 function marketRow(instrument, quote) {
@@ -85,7 +87,7 @@ function marketRow(instrument, quote) {
   };
 }
 
-export async function getOverview(fetchQuotes, findCrude = frontMonthCrude) {
+export async function getOverview(fetchQuotes, findCrude) {
   // An unavailable commodity contract must never hide the equity indices.
   const [equity, oil] = await Promise.allSettled([
     fetchQuotes(indices),

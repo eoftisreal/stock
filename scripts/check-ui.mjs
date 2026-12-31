@@ -50,16 +50,15 @@ const ratios = (symbol) => ({
     },
   ),
   eps: symbol === "VISL" ? -288200 : 55.22,
-  epsSource: "Fixture: Screener.in",
+  epsSource: "Fixture filing",
   epsAsOf: "Mar 2026",
   epsBasis: "consolidated",
-  epsUrl: "https://www.screener.in/company/VISL/consolidated/#profit-loss",
+  epsUrl: "https://example.org/company/VISL/filing",
   epsInputs: { row: "EPS in Rs", shareCount: null },
   profitGrowth: 17.77,
   profitGrowthSource: "Fixture growth",
   profitGrowthAsOf: "Mar 2026",
   salesGrowth: 12.2,
-  supplementalVersion: 3,
 });
 const app = express();
 app.get(/\/assets\/Company-.*\.js$/, async (_req, _res, next) => {
@@ -116,9 +115,8 @@ app.get("/api/*", async (req, res) => {
                 : s.symbol === "HDFCBANK"
                   ? 60000
                   : 12345,
-            supplementalVersion:
-              s.symbol === "RELIANCE" && !req.query.refresh ? undefined : 3,
           },
+          partial: s.symbol === "RELIANCE" && !req.query.refresh,
           retrievedAt,
         })),
       missing: [],
@@ -245,6 +243,16 @@ try {
   await waitFor(
     "Boolean(document.querySelector('.results tbody tr .companylink'))",
   );
+  const checkPresentation = async () => {
+    const text = await evaluate(
+      `[document.body.textContent,...Array.from(document.querySelectorAll('[title],a[href]'),el=>el.title+' '+(el.href||''))].join(' ')`,
+    );
+    assert.doesNotMatch(
+      text,
+      /upstox|screener\.in|\bAPI\b|access_token|configure token|\/api\//i,
+    );
+  };
+  await checkPresentation();
   const measure = () =>
     evaluate(
       `({width:document.documentElement.clientWidth,document:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1 && !el.closest('.tablewrap')).slice(0,8).map(el=>({tag:el.tagName,class:el.className,right:el.getBoundingClientRect().right}))})`,
@@ -369,6 +377,7 @@ try {
     "[...document.querySelectorAll('details')].find(el=>el.querySelector('summary')?.textContent.includes('Scoring methodology')).open=true",
   );
   dimensions = await measure();
+  await checkPresentation();
   console.log("Company desktop:", JSON.stringify(dimensions));
   assert.ok(
     dimensions.document <= dimensions.width,
@@ -445,7 +454,7 @@ try {
   console.log("Mobile column picker and dark mode passed");
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source:
-      "localStorage.removeItem('stockscope.ratios.v6');localStorage.removeItem('stockscope.quotes.v5');",
+      "localStorage.removeItem('stockscope.ratios.v7');localStorage.removeItem('stockscope.quotes.v5');",
   });
   await send("Page.navigate", {
     url: base + "/compare?symbols=RELIANCE,VISL&scope=watch",
@@ -501,13 +510,12 @@ try {
   await evaluate(
     "document.querySelectorAll('.compare-tools input')[1].click()",
   );
-  await waitFor(
-    "document.querySelector('.compare-source')?.innerText.includes('Upstox')",
-  );
+  await waitFor("!!document.querySelector('.compare-source summary')");
   await evaluate("document.querySelector('.compare-source summary').click()");
   await waitFor(
     "document.querySelector('.compare-source details[open] pre')?.textContent.includes('providerRecord')",
   );
+  await checkPresentation();
   await evaluate("document.querySelectorAll('.mode-toggle button')[1].click()");
   await waitFor(
     "document.querySelector('.comparison')?.dataset.mode === 'pro'",
@@ -521,6 +529,13 @@ try {
   console.log(
     "Comparison: direct link, picker, baseline, differences, sources and removal passed",
   );
+  await send("Page.navigate", { url: base + "/screener" });
+  await waitFor("!!document.querySelector('.results .companylink')");
+  await evaluate(
+    `[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Data & setup').click()`,
+  );
+  await waitFor("document.body.innerText.includes('Workspace backup')");
+  await checkPresentation();
   console.log("UI checks passed (fixture data; no live provider calls).");
 } finally {
   socket?.close();

@@ -1,3 +1,40 @@
+import { metricProvenance } from "../shared/fundamentals.js";
+
+export function displayMetric(row, field) {
+  const info = metricProvenance(row, field);
+  const source = info.source
+    .replace(
+      "Upstox Fundamentals (provider-reported)",
+      "Reported company ratios",
+    )
+    .replace("Upstox Quotes", "Market quotes")
+    .replace("Calculated from Upstox statements", "Financial statements")
+    .replace("Upstox shareholdings", "Shareholding pattern")
+    .replace("Calculated from Upstox dividends", "Dividend history");
+  const { dataset, ...inputs } = info.inputs || {};
+  return {
+    ...info,
+    source,
+    url: /^https:\/\/([^/]+\.)?upstox\.com\//i.test(info.url) ? null : info.url,
+    inputs,
+  };
+}
+
+export function metricDetails(row, field) {
+  const info = displayMetric(row, field);
+  const period = /^\d{4}-\d\d-\d\dT/.test(info.period)
+    ? formatAsOfTime(info.period)
+    : info.period;
+  return [
+    info.source,
+    period,
+    info.basis,
+    info.retrievedAt && "Updated " + formatAsOfTime(info.retrievedAt),
+  ]
+    .filter((v) => v && v !== "Unknown")
+    .join(" · ");
+}
+
 export const fmt = (v) =>
   typeof v === "number" && Number.isFinite(v)
     ? v.toLocaleString("en-IN", { maximumFractionDigits: 2 })
@@ -123,11 +160,18 @@ export async function api(path, signal) {
   }
   if (!res.ok) {
     const e = Error(
-      body.error || body.message || `Request failed (${res.status})`,
+      res.status === 429
+        ? "Too many requests. Please try again shortly."
+        : [401, 403, 503].includes(res.status)
+          ? "Market data is temporarily unavailable. Please try again later."
+          : "Could not load the requested data. Please try again.",
     );
     e.status = res.status;
     throw e;
   }
+  if (body.partialError)
+    body.partialError =
+      "Some companies could not be updated. Please try again later.";
   return body;
 }
 

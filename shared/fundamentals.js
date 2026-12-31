@@ -88,6 +88,48 @@ export function mergeStockData(...sources) {
       out[key] = value;
     }
   }
+  return withQuoteMetrics(out);
+}
+
+// Recalculate price-dependent metrics whenever a REST quote or fundamentals arrive.
+export function withQuoteMetrics(row) {
+  if (!(row.price > 0) || !Number.isFinite(row.price)) return row;
+  const out = { ...row };
+  if (
+    out.issuedShares > 0 &&
+    (!out.marketCap || out.marketCapSource?.startsWith("NSE "))
+  ) {
+    out.marketCap = Number(((out.issuedShares * out.price) / 1e7).toFixed(4));
+    out.marketCapSource = "NSE issued shares × quoted price";
+    out.marketCapAsOf = out.quoteTime || "Quote date unavailable";
+    out.marketCapBasis = "Issued shares as of " + out.sharesAsOf;
+    out.marketCapRetrievedAt = out.quoteRetrievedAt;
+    out.marketCapUrl = out.sharesUrl;
+    out.marketCapInputs = {
+      price: out.price,
+      issuedShares: out.issuedShares,
+      sharesAsOf: out.sharesAsOf,
+    };
+  }
+  if (
+    Number.isFinite(out.trailingDividend) &&
+    (out.dividendYield == null ||
+      out.dividendYieldSource === "Calculated from Upstox dividends")
+  ) {
+    out.dividendYield = Number(
+      ((100 * out.trailingDividend) / out.price).toFixed(2),
+    );
+    out.dividendYieldSource = "Calculated from Upstox dividends";
+    out.dividendYieldBasis = "Trailing 12 months";
+    out.dividendYieldAsOf = out.dividendThrough;
+    out.dividendYieldRetrievedAt = out.dividendChecked;
+    out.dividendYieldInputs = {
+      perShare: out.trailingDividend,
+      price: out.price,
+      quoteTime: out.quoteTime,
+    };
+    out.dividendYieldUnit = "%";
+  }
   return out;
 }
 
@@ -141,7 +183,7 @@ export function normalizeRatios(data) {
   return out;
 }
 
-export const PROVENANCE_VERSION = 2;
+export const PROVENANCE_VERSION = 3;
 export function ingestProviderRatios(data, { symbol, isin, retrievedAt }) {
   const ratios = normalizeRatios(data);
   const dataset = `https://api.upstox.com/v2/fundamentals/${encodeURIComponent(isin)}/key-ratios`;
@@ -186,220 +228,137 @@ export function statementRows(data, key) {
     }));
 }
 
-// Automatically derives missing ratios (EPS, OPM, Sales Growth, Profit Growth, D/E, ROCE)
-// from loaded quote, profile, income statement, and balance sheet payloads.
+// Accept the REST statement format and explicitly normalized statements.
+// Separate annual periods from quarterly observations and never use liabilities as debt.
 export function deriveRatiosFromStatements({
   stock = {},
-  profile = null,
-  incomePayload = null,
-  balancePayload = null,
+  incomePayload,
+  balancePayload,
 } = {}) {
-  const derived = {};
-  // Do not combine statement amounts until units and accounting basis are explicit.
-  const compatible =
-    incomePayload?.unit === "INR crore" &&
-    balancePayload?.unit === "INR crore" &&
-    ["consolidated", "standalone"].includes(incomePayload?.basis) &&
-    incomePayload.basis === balancePayload.basis;
-  if (!compatible) return derived;
-
-  // EPS must come from an earnings statement, never reverse-engineered from P/E.
-
-  // 2. Extract Market Cap from profile only if explicitly present on company profile
-  if (stock.marketCap == null && profile?.marketCapUnit === "INR crore") {
-    const mc = ratioNumber(
-      profile.market_cap ?? profile.marketCap ?? profile.mcap,
+  const out = {};
+  const annual = (data) => {
+    if (!data || (data.time_period && data.time_period !== "yearly"))
+      return null;
+    if (data.units_in !== "crore" && data.unit !== "INR crore") return null;
+    const basis = data.type ?? data.basis;
+    return ["consolidated", "standalone"].includes(basis) ? basis : null;
+  };
+  const incomeBasis = annual(incomePayload),
+    balanceBasis = annual(balancePayload);
+  const entries = (data, part) => statementRows(data, part);
+  const select = (rows, pattern) => {
+    const row = rows.find((r) =>
+      pattern.test(r.label.replaceAll("_", " ").trim()),
     );
-    if (mc != null && mc > 0) derived.marketCap = mc;
-  }
-
-  // 3. Derive Sales Growth, Profit Growth, and Operating Margin (OPM) from Income Statement
-  const incRows = statementRows(
-    incomePayload,
-    Array.isArray(incomePayload?.full_statement) &&
-      incomePayload.full_statement.length
-      ? "full_statement"
-      : "income_statement",
+    return (row?.history || [])
+      .map((h) => ({
+        ...h,
+        date: Date.parse(
+          /^\d{4}$/.test(h.period) ? h.period + "-03-31" : h.period,
+        ),
+      }))
+      .filter((h) => Number.isFinite(h.date))
+      .sort((a, b) => b.date - a.date);
+  };
+  const put = (key, value, period, basis, inputs) => {
+    if (stock[key] != null || !Number.isFinite(value) || !period) return;
+    out[key] = Number(value.toFixed(2));
+    out[key + "Source"] = "Calculated from Upstox statements";
+    out[key + "AsOf"] = period;
+    out[key + "Basis"] = basis;
+    out[key + "Unit"] = FIELDS[key][1] || "ratio";
+    out[key + "RetrievedAt"] = new Date().toISOString();
+    out[key + "Inputs"] = inputs;
+  };
+  const income = incomeBasis
+    ? [
+        ...entries(incomePayload, "income_statement"),
+        ...entries(incomePayload, "full_statement"),
+      ]
+    : [];
+  const sales = select(
+    income,
+    /^(revenue( from operations)?|sales|total income|interest earned)$/i,
   );
-
-  const findRow = (rows, patterns) =>
-    rows.find((r) => {
-      const lbl = r.label.toLowerCase().replaceAll("_", " ");
-      return patterns.some((p) => lbl.includes(p));
+  const profit = select(
+    income,
+    /^(net profit( after tax)?|profit after tax|net income)$/i,
+  );
+  const [op] = select(income, /^(operating profit( ebit)?|ebit)$/i);
+  const [eps] = select(income, /^(eps|earnings per share)(\s*-?\s*basic)?$/i);
+  if (eps?.value != null)
+    put("eps", eps.value, eps.period, incomeBasis, {
+      row: "Basic EPS",
+      reportedValue: eps.value,
     });
-
-  const periodDate = (p) =>
-    /^\d{4}$/.test(p) ? Date.UTC(Number(p), 2, 31) : Date.parse(p);
-  const latestTwo = (row) => {
-    if (!row || !Array.isArray(row.history)) return [null, null];
-    const valid = row.history
-      .filter((h) => typeof h.value === "number" && Number.isFinite(h.value))
-      .filter((h) => Number.isFinite(periodDate(h.period)))
-      .sort((a, b) => periodDate(a.period) - periodDate(b.period));
-    if (!valid.length) return [null, null];
-    return [
-      valid[valid.length - 1]?.value ?? null,
-      valid.length > 1 ? (valid[valid.length - 2]?.value ?? null) : null,
-    ];
-  };
-
-  const salesRow = findRow(incRows, [
-    "revenue",
-    "total income",
-    "sales",
-    "operating income",
-    "interest earned",
-  ]);
-  const opProfitRow = findRow(incRows, ["operating profit", "ebit"]);
-  const netProfitRow = findRow(incRows, [
-    "net profit",
-    "profit after tax",
-    "net income",
-  ]);
-
-  const [latestSales, prevSales] = latestTwo(salesRow);
-  const [latestOp] = latestTwo(opProfitRow);
-  const [latestNet, prevNet] = latestTwo(netProfitRow);
-  const latestPeriod = (row) =>
-    row?.history
-      ?.filter((h) => h.value != null && Number.isFinite(periodDate(h.period)))
-      .sort((a, b) => periodDate(b.period) - periodDate(a.period))[0]?.period;
-  const annualPair = (row) => {
-    const dates = (row?.history || [])
-      .filter((h) => h.value != null && Number.isFinite(periodDate(h.period)))
-      .sort((a, b) => periodDate(b.period) - periodDate(a.period));
-    const days =
-      (periodDate(dates[0]?.period) - periodDate(dates[1]?.period)) / 86400000;
-    return days >= 350 && days <= 380;
-  };
-  const epsRow = findRow(incRows, ["earnings per share", "eps"]);
-  const [statementEps] = latestTwo(epsRow);
-  if (stock.eps == null && statementEps != null) derived.eps = statementEps;
-
-  if (
-    stock.salesGrowth == null &&
-    latestSales != null &&
-    prevSales != null &&
-    prevSales !== 0 &&
-    annualPair(salesRow)
-  ) {
-    derived.salesGrowth = Number(
-      (((latestSales - prevSales) / Math.abs(prevSales)) * 100).toFixed(2),
+  for (const [key, [latest, prior]] of [
+    ["salesGrowth", sales],
+    ["profitGrowth", profit],
+  ]) {
+    if (latest?.value == null || prior?.value == null || prior.value === 0)
+      continue;
+    const days = (latest.date - prior.date) / 86400000;
+    if (days >= 350 && days <= 380)
+      put(
+        key,
+        ((latest.value - prior.value) * 100) / Math.abs(prior.value),
+        latest.period,
+        incomeBasis,
+        { latest, prior },
+      );
+  }
+  if (sales[0]?.value > 0 && op?.value != null && op.date === sales[0].date)
+    put("opm", (op.value * 100) / sales[0].value, op.period, incomeBasis, {
+      operatingProfit: op.value,
+      revenue: sales[0].value,
+    });
+  if (balanceBasis) {
+    const rows = entries(balancePayload, "full_statement");
+    if (Array.isArray(balancePayload.history)) {
+      for (const key of ["total_debt", "total_equity"])
+        if (balancePayload.history.some((h) => h[key] != null))
+          rows.push({
+            label: key,
+            history: balancePayload.history.map((h) => ({
+              period: h.period,
+              value: numeric(h[key]),
+            })),
+          });
+    }
+    const [debt] = select(rows, /^(total )?(debt|borrowings?)$/i);
+    const [equity] = select(
+      rows,
+      /^(shareholders[’']? equity|total equity|net worth)$/i,
     );
-  }
-
-  if (
-    stock.profitGrowth == null &&
-    latestNet != null &&
-    prevNet != null &&
-    prevNet !== 0 &&
-    annualPair(netProfitRow)
-  ) {
-    derived.profitGrowth = Number(
-      (((latestNet - prevNet) / Math.abs(prevNet)) * 100).toFixed(2),
-    );
-  }
-
-  if (
-    stock.opm == null &&
-    latestOp != null &&
-    latestSales != null &&
-    latestSales > 0 &&
-    latestPeriod(opProfitRow) === latestPeriod(salesRow)
-  ) {
-    derived.opm = Number(((latestOp / latestSales) * 100).toFixed(2));
-  }
-
-  // 4. Derive Debt-to-Equity and ROCE from Balance Sheet
-  let balRows = statementRows(
-    balancePayload,
-    Array.isArray(balancePayload?.full_statement) &&
-      balancePayload.full_statement.length
-      ? "full_statement"
-      : "full_statement",
-  );
-  if (!balRows.length && Array.isArray(balancePayload?.history)) {
-    balRows = [
-      "total_asset",
-      "total_liability",
-      "total_equity",
-      "total_debt",
-    ].map((k) => ({
-      label: k,
-      history: balancePayload.history.map((h) => ({
-        period: h.period,
-        value: numeric(h[k]),
-      })),
-    }));
-  }
-
-  const assetRow = findRow(balRows, ["total asset", "assets"]);
-  const liabRow = findRow(balRows, ["total liabilit", "liabilities"]);
-  const debtRow = findRow(balRows, ["borrowing", "total debt"]);
-  const equityRow = findRow(balRows, [
-    "shareholder",
-    "total equity",
-    "net worth",
-  ]);
-
-  const [latestAssets] = latestTwo(assetRow);
-  const [latestLiab] = latestTwo(liabRow);
-  const [latestDebt] = latestTwo(debtRow);
-  let [latestEquity] = latestTwo(equityRow);
-
-  if (
-    latestEquity == null &&
-    latestAssets != null &&
-    latestLiab != null &&
-    latestAssets > latestLiab &&
-    latestPeriod(assetRow) === latestPeriod(liabRow)
-  ) {
-    latestEquity = latestAssets - latestLiab;
-  }
-
-  if (stock.debtEquity == null && latestEquity != null && latestEquity > 0) {
     if (
-      latestDebt != null &&
-      latestDebt >= 0 &&
-      latestPeriod(debtRow) === latestPeriod(equityRow)
+      debt?.value != null &&
+      debt.value >= 0 &&
+      equity?.value > 0 &&
+      debt.date === equity.date
     ) {
-      derived.debtEquity = Number((latestDebt / latestEquity).toFixed(2));
+      const inputs = { debt: debt.value, equity: equity.value };
+      put(
+        "debtEquity",
+        debt.value / equity.value,
+        debt.period,
+        balanceBasis,
+        inputs,
+      );
+      if (
+        incomeBasis === balanceBasis &&
+        op?.value != null &&
+        op.date === debt.date
+      )
+        put(
+          "roce",
+          (op.value * 100) / (equity.value + debt.value),
+          op.period,
+          balanceBasis,
+          { ...inputs, operatingProfit: op.value },
+        );
     }
   }
-
-  if (stock.roce == null) {
-    const capEmployed =
-      latestEquity != null && latestDebt != null
-        ? latestEquity + latestDebt
-        : null;
-    if (
-      latestOp != null &&
-      capEmployed != null &&
-      capEmployed > 0 &&
-      latestPeriod(opProfitRow) === latestPeriod(equityRow) &&
-      latestPeriod(debtRow) === latestPeriod(equityRow)
-    ) {
-      derived.roce = Number(((latestOp / capEmployed) * 100).toFixed(2));
-    }
-  }
-
-  for (const key of Object.keys(derived)) {
-    derived[key + "Source"] = "Calculated from Upstox statements";
-    derived[key + "AsOf"] =
-      latestPeriod(
-        key === "eps"
-          ? epsRow
-          : key === "debtEquity"
-            ? equityRow
-            : key === "profitGrowth"
-              ? netProfitRow
-              : salesRow,
-      ) || "Unknown";
-    derived[key + "Basis"] = incomePayload.basis;
-    derived[key + "RetrievedAt"] = new Date().toISOString();
-    derived[key + "Inputs"] = { income: incRows, balance: balRows };
-  }
-  return derived;
+  return out;
 }
 
 export function metricProvenance(stock, key) {
@@ -904,7 +863,7 @@ export function generateProsAndCons(stock = {}, apiPayload = []) {
       );
     } else {
       pros.push(
-        "Load API key ratios or import supplemental fundamentals to unlock full strengths.",
+        "Load company ratios or import financial data to see more details.",
       );
     }
   }
