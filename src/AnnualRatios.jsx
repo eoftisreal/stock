@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { fmt } from "./utils.js";
 
 const fields = [
@@ -12,6 +12,34 @@ const costRows = new Set([
   "daysPayable",
   "cashConversionCycle",
 ]);
+function estimateNote(key, d) {
+  if (costRows.has(key) && d.costBasis === "materials")
+    return "Estimated using materials consumed, purchases and inventory changes.";
+  if (key === "rocePct" && d.operatingProxy)
+    return "Estimated using operating profit because EBIT is unavailable.";
+  return "";
+}
+
+// Start at the latest year on small screens without moving the whole page.
+function HistoryScroll({ periods, children, className = "" }) {
+  const ref = useRef(null);
+  const lastPeriod = periods.at(-1);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const showLatest = () => {
+      el.scrollLeft = el.scrollWidth - el.clientWidth;
+    };
+    const disclosure = el.closest("details");
+    showLatest();
+    disclosure?.addEventListener("toggle", showLatest);
+    return () => disclosure?.removeEventListener("toggle", showLatest);
+  }, [lastPeriod, periods.length]);
+  return (
+    <div ref={ref} className={"tablewrap stock-ratios-wrap " + className}>
+      {children}
+    </div>
+  );
+}
 
 function AnnualInputs({ result, manual, onSave, filings }) {
   const [saved, setSaved] = useState(false);
@@ -49,16 +77,25 @@ function AnnualInputs({ result, manual, onSave, filings }) {
   return (
     <details className="annual-inputs">
       <summary>
-        {result.missingInputs.length ? "Add missing figures" : "View inputs"}{" "}
-        &amp; formulas
+        {result.missingInputs.length ? "Add figures" : "Inputs & formulas"}
       </summary>
+      {result.cogsBasis === "materials" && (
+        <p>
+          ≈ marks estimates based on materials consumed, purchases and changes
+          in inventories. Enter reported cost of goods sold to replace the
+          estimate for a year.
+        </p>
+      )}
+      {details.some((d) => d.operatingProxy) && (
+        <p>≈ ROCE uses operating profit when EBIT is unavailable.</p>
+      )}
       <p>
         Annual amounts in ₹ crore.{" "}
         {editable &&
           "Fill only the gaps from the matching annual accounts. Clear a field and save to remove your entry."}
       </p>
       <form onSubmit={save} onChange={() => setSaved(false)}>
-        <div className="tablewrap stock-ratios-wrap">
+        <HistoryScroll periods={periods}>
           <table className="stock-ratios-table">
             <thead>
               <tr>
@@ -109,9 +146,29 @@ function AnnualInputs({ result, manual, onSave, filings }) {
                   ))}
                 </tr>
               ))}
+              {result.rows
+                .filter((row) =>
+                  ["rocePct", "currentRatio", "netMargin"].includes(row.key),
+                )
+                .map((row) => (
+                  <tr key={row.key}>
+                    <th scope="row">
+                      {row.key === "rocePct" ? "Year-end ROCE" : row.label}
+                    </th>
+                    {row.values.map((value, i) => (
+                      <td className="num-cell" key={periods[i]}>
+                        {value == null
+                          ? "—"
+                          : (estimateNote(row.key, details[i]) ? "≈ " : "") +
+                            fmt(value) +
+                            row.unit}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
             </tbody>
           </table>
-        </div>
+        </HistoryScroll>
         {editable && (
           <div className="annual-save">
             <button className="primary" type="submit">
@@ -165,18 +222,18 @@ function AnnualInputs({ result, manual, onSave, filings }) {
 }
 
 export default function AnnualRatios({ result, manual, onSave, filings }) {
-  const rows = result.rows.filter((r) => r.values.some((v) => v != null));
-  const missing = result.rows
-    .filter((r) => r.values.every((v) => v == null))
-    .map((r) => r.label);
+  const rows = result.rows.filter(
+    (r) => r.key !== "currentRatio" && r.key !== "netMargin",
+  );
+  const hasGaps = rows.some((r) => r.values.some((v) => v == null));
   return (
     <>
       {!!rows.length && (
-        <div className="tablewrap stock-ratios-wrap">
+        <HistoryScroll periods={result.periods} className="annual-history">
           <table className="stock-ratios-table" aria-label="Annual ratios">
             <thead>
               <tr>
-                <th scope="col">Metric</th>
+                <th scope="col" aria-label="Metric" />
                 {result.periods.map((p) => (
                   <th scope="col" key={p} className="num-cell">
                     {p}
@@ -190,21 +247,40 @@ export default function AnnualRatios({ result, manual, onSave, filings }) {
                   key={row.key}
                   className={row.emphasis ? "is-emphasis" : undefined}
                 >
-                  <th scope="row">{row.label}</th>
+                  <th scope="row">
+                    {row.label}
+                    {result.details.some(
+                      (d, i) =>
+                        row.values[i] != null && estimateNote(row.key, d),
+                    ) && (
+                      <sup
+                        aria-label="Includes estimates"
+                        title="Includes estimates. See Inputs & formulas for details."
+                      >
+                        ≈
+                      </sup>
+                    )}
+                  </th>
                   {row.values.map((val, i) => {
                     const d = result.details[i];
-                    const estimated =
-                      (costRows.has(row.key) && d.costBasis === "materials") ||
-                      (row.key === "rocePct" && d.operatingProxy);
+                    const estimated = estimateNote(row.key, d);
+                    const exact =
+                      val == null ? "Unavailable" : fmt(val) + row.unit;
                     return (
                       <td
                         key={d.key}
                         className="num-cell"
                         data-metric={row.key}
+                        title={
+                          result.periods[i] +
+                          " · " +
+                          row.label +
+                          " · " +
+                          exact +
+                          (estimated ? " · " + estimated : "")
+                        }
                       >
-                        {val == null
-                          ? "—"
-                          : (estimated ? "≈ " : "") + fmt(val) + row.unit}
+                        {val == null ? "—" : fmt(Math.round(val)) + row.unit}
                       </td>
                     );
                   })}
@@ -212,26 +288,13 @@ export default function AnnualRatios({ result, manual, onSave, filings }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </HistoryScroll>
       )}
-      {!!missing.length && (
+      {hasGaps && (
         <p className="stock-ratios-note">
-          Insufficient data for {missing.join(", ")}.{" "}
+          — indicates missing statement figures.{" "}
           {result.missingInputs.length > 0 &&
-            "You can enter " + result.missingInputs.join(", ") + " below."}
-        </p>
-      )}
-      {result.cogsBasis === "materials" && (
-        <p className="muted stock-ratios-note">
-          ≈ Inventory days, payable days and the cash cycle use materials
-          consumed, purchases and changes in inventory to estimate cost of
-          sales. Enter reported cost of goods sold below to replace the
-          estimate.
-        </p>
-      )}
-      {result.details.some((d) => d.operatingProxy) && (
-        <p className="muted stock-ratios-note">
-          ≈ ROCE uses reported operating profit when EBIT is unavailable.
+            "Open Add figures to supply them."}
         </p>
       )}
       <AnnualInputs

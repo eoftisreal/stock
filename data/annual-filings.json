@@ -1,20 +1,40 @@
 {
   "NSE_EQ|INE002A01018": {
     "sources": {
+      "FY16": "https://www.ril.com/sites/default/files/2022-12/RIL-AR-2015-16.pdf",
+      "FY18": "https://www.ril.com/sites/default/files/2022-12/RIL-AR-2018.pdf",
+      "FY20": "https://www.ril.com/sites/default/files/2022-12/RIL_Integrated-Annual-Report-2019-2020.pdf",
+      "FY22": "https://www.ril.com/sites/default/files/2022-12/AR_2021-22.pdf",
       "FY24": "https://www.ril.com/sites/default/files/2024-04/22042024-Media-Release-RIL-Q4-FY202324-Financial-and-Operational-Performance_0.pdf",
       "FY26": "https://www.ril.com/sites/default/files/2026-04/24042026_Media_Release_RIL_Q4_FY2025-26_Financial_and_Operational_Performance.pdf"
     },
     "consolidated": {
-      "2023-03": { "source": "FY24", "assets": 1607431, "receivables": 28448, "inventory": 140008, "payables": 147172, "materials": 450241, "purchases": 168505, "inventoryChange": -30263, "financeCosts": 19571 },
-      "2024-03": { "source": "FY24", "assets": 1755986, "receivables": 31628, "inventory": 152770, "payables": 178377, "materials": 400345, "purchases": 189881, "inventoryChange": -4883, "financeCosts": 23118 },
-      "2025-03": { "source": "FY26", "assets": 1950121, "receivables": 42121, "inventory": 146062, "payables": 186789, "materials": 422127, "purchases": 222686, "inventoryChange": -15124, "financeCosts": 24269 },
-      "2026-03": { "source": "FY26", "assets": 2178140, "receivables": 58491, "inventory": 166941, "payables": 158842, "materials": 443101, "purchases": 255829, "inventoryChange": -10267, "financeCosts": 27061 }
+      "2015-03": { "source": "FY16", "assets": 504486, "currentAssets": 136577, "currentLiabilities": 138553, "revenue": 375435, "pbt": 31114, "receivables": 5315, "inventory": 53248, "payables": 59407, "materials": 266862, "purchases": 25701, "inventoryChange": 1483, "financeCosts": 3316 },
+      "2016-03": { "source": "FY16", "assets": 606214, "currentAssets": 126587, "currentLiabilities": 185870, "revenue": 276544, "pbt": 35979, "receivables": 4897, "inventory": 46964, "payables": 61252, "materials": 158186, "purchases": 28297, "inventoryChange": 2571, "financeCosts": 3608 },
+      "2017-03": { "source": "FY18", "assets": 712339, "currentAssets": 146813, "currentLiabilities": 235315, "revenue": 330180, "pbt": 40034, "receivables": 8177, "inventory": 48951, "payables": 76595, "materials": 175087, "purchases": 42431, "inventoryChange": -5218, "financeCosts": 3849 },
+      "2018-03": { "source": "FY18", "assets": 816348, "currentAssets": 183786, "currentLiabilities": 313852, "revenue": 408265, "pbt": 49426, "receivables": 17555, "inventory": 60837, "payables": 106861, "materials": 207448, "purchases": 68628, "inventoryChange": -8610, "financeCosts": 8052 },
+      "2019-03": { "source": "FY20", "assets": 1002406, "currentAssets": 227386, "currentLiabilities": 314023, "revenue": 583094, "pbt": 55227, "receivables": 30089, "inventory": 67561, "payables": 108309, "materials": 275237, "purchases": 123930, "inventoryChange": -4680, "financeCosts": 16495 },
+      "2020-03": { "source": "FY20", "assets": 1165915, "currentAssets": 258260, "currentLiabilities": 412916, "revenue": 611645, "pbt": 53606, "receivables": 19656, "inventory": 73903, "payables": 96799, "materials": 260621, "purchases": 149667, "inventoryChange": -5048, "financeCosts": 22027 },
+      "2021-03": { "source": "FY22", "assets": 1321212, "currentAssets": 373011, "currentLiabilities": 277568, "revenue": 486326, "pbt": 55461, "receivables": 19014, "inventory": 81672, "payables": 108897, "materials": 199915, "purchases": 101850, "inventoryChange": -9064, "financeCosts": 21189 },
+      "2022-03": { "source": "FY22", "assets": 1499665, "currentAssets": 347019, "currentLiabilities": 308662, "revenue": 721634, "pbt": 84142, "receivables": 23640, "inventory": 107778, "payables": 159330, "materials": 360784, "purchases": 135585, "inventoryChange": -21457, "financeCosts": 14584 },
+      "2023-03": { "source": "FY24", "assets": 1607431, "currentAssets": 425296, "currentLiabilities": 395743, "revenue": 877835, "pbt": 94046, "receivables": 28448, "inventory": 140008, "payables": 147172, "materials": 450241, "purchases": 168505, "inventoryChange": -30263, "financeCosts": 19571 },
+      "2024-03": { "source": "FY24", "assets": 1755986, "currentAssets": 470100, "currentLiabilities": 397367, "revenue": 901064, "pbt": 104340, "receivables": 31628, "inventory": 152770, "payables": 178377, "materials": 400345, "purchases": 189881, "inventoryChange": -4883, "financeCosts": 23118 },
+      "2025-03": { "source": "FY26", "assets": 1950121, "currentAssets": 499270, "currentLiabilities": 453737, "revenue": 964693, "pbt": 106017, "receivables": 42121, "inventory": 146062, "payables": 186789, "materials": 422127, "purchases": 222686, "inventoryChange": -15124, "financeCosts": 24269 },
+      "2026-03": { "source": "FY26", "assets": 2178140, "currentAssets": 594249, "currentLiabilities": 541254, "revenue": 1057219, "pbt": 123162, "receivables": 58491, "inventory": 166941, "payables": 158842, "materials": 443101, "purchases": 255829, "inventoryChange": -10267, "financeCosts": 27061 }
     },
     "standalone": {
-      "2023-03": { "source": "FY24", "assets": 922660, "receivables": 24143, "inventory": 84756, "payables": 119811, "materials": 399644, "purchases": 9974, "inventoryChange": -5862, "financeCosts": 12633 },
-      "2024-03": { "source": "FY24", "assets": 959643, "receivables": 14740, "inventory": 85100, "payables": 129859, "materials": 376418, "purchases": 13453, "inventoryChange": 2700, "financeCosts": 13430 },
-      "2025-03": { "source": "FY26", "assets": 1022401, "receivables": 15591, "inventory": 89216, "payables": 122379, "materials": 384021, "purchases": 15864, "inventoryChange": -10679, "financeCosts": 10054 },
-      "2026-03": { "source": "FY26", "assets": 1165809, "receivables": 16641, "inventory": 104925, "payables": 147415, "materials": 370973, "purchases": 16065, "inventoryChange": -6750, "financeCosts": 6904 }
+      "2015-03": { "source": "FY16", "assets": 397785, "currentAssets": 116152, "currentLiabilities": 91301, "revenue": 329076, "pbt": 29468, "receivables": 4661, "inventory": 36551, "payables": 54470, "materials": 255998, "purchases": 7134, "inventoryChange": 1943, "financeCosts": 2367 },
+      "2016-03": { "source": "FY16", "assets": 457720, "currentAssets": 90564, "currentLiabilities": 125022, "revenue": 233158, "pbt": 35701, "receivables": 3495, "inventory": 28034, "payables": 54521, "materials": 152769, "purchases": 4241, "inventoryChange": 4171, "financeCosts": 2454 },
+      "2017-03": { "source": "FY18", "assets": 546746, "currentAssets": 106281, "currentLiabilities": 152826, "revenue": 265041, "pbt": 40777, "receivables": 5472, "inventory": 34018, "payables": 68161, "materials": 164250, "purchases": 5161, "inventoryChange": -4839, "financeCosts": 2723 },
+      "2018-03": { "source": "FY18", "assets": 617525, "currentAssets": 123912, "currentLiabilities": 190647, "revenue": 305335, "pbt": 45725, "receivables": 10460, "inventory": 39568, "payables": 88675, "materials": 198029, "purchases": 7268, "inventoryChange": -3232, "financeCosts": 4656 },
+      "2019-03": { "source": "FY20", "assets": 775745, "currentAssets": 152864, "currentLiabilities": 202021, "revenue": 385501, "pbt": 47367, "receivables": 12110, "inventory": 44144, "payables": 88241, "materials": 265288, "purchases": 8289, "inventoryChange": -3294, "financeCosts": 9751 },
+      "2020-03": { "source": "FY20", "assets": 968912, "currentAssets": 166597, "currentLiabilities": 310183, "revenue": 350880, "pbt": 40316, "receivables": 7483, "inventory": 38802, "payables": 71048, "materials": 237342, "purchases": 7292, "inventoryChange": 77, "financeCosts": 12105 },
+      "2021-03": { "source": "FY22", "assets": 873673, "currentAssets": 210719, "currentLiabilities": 201787, "revenue": 265069, "pbt": 27212, "receivables": 4159, "inventory": 37437, "payables": 86999, "materials": 168262, "purchases": 7301, "inventoryChange": 610, "financeCosts": 16211 },
+      "2022-03": { "source": "FY22", "assets": 878674, "currentAssets": 222398, "currentLiabilities": 200982, "revenue": 445375, "pbt": 46786, "receivables": 14394, "inventory": 45923, "payables": 134005, "materials": 320852, "purchases": 10691, "inventoryChange": -7962, "financeCosts": 9123 },
+      "2023-03": { "source": "FY24", "assets": 922660, "currentAssets": 303457, "currentLiabilities": 269387, "revenue": 539347, "pbt": 54118, "receivables": 24143, "inventory": 84756, "payables": 119811, "materials": 399644, "purchases": 9974, "inventoryChange": -5862, "financeCosts": 12633 },
+      "2024-03": { "source": "FY24", "assets": 959643, "currentAssets": 262625, "currentLiabilities": 240014, "revenue": 533931, "pbt": 55273, "receivables": 14740, "inventory": 85100, "payables": 129859, "materials": 376418, "purchases": 13453, "inventoryChange": 2700, "financeCosts": 13430 },
+      "2025-03": { "source": "FY26", "assets": 1022401, "currentAssets": 269563, "currentLiabilities": 257935, "revenue": 517298, "pbt": 46128, "receivables": 15591, "inventory": 89216, "payables": 122379, "materials": 384021, "purchases": 15864, "inventoryChange": -10679, "financeCosts": 10054 },
+      "2026-03": { "source": "FY26", "assets": 1165809, "currentAssets": 327619, "currentLiabilities": 329780, "revenue": 505465, "pbt": 54076, "receivables": 16641, "inventory": 104925, "payables": 147415, "materials": 370973, "purchases": 16065, "inventoryChange": -6750, "financeCosts": 6904 }
     }
   }
 }

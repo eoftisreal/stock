@@ -137,6 +137,27 @@ app.get("/api/*", async (req, res) => {
   }
   if (req.path.endsWith("/profile"))
     return res.json({ data: { company_profile: "Fixture company profile" } });
+  if (
+    symbol === "RELIANCE" &&
+    /\/(income-statement|balance-sheet)$/.test(req.path)
+  ) {
+    const type =
+      req.query.basis === "standalone" ? "standalone" : "consolidated";
+    const rows = req.path.endsWith("/balance-sheet")
+      ? { "Total Assets": type === "standalone" ? 1165809 : 2178140 }
+      : { Revenue: type === "standalone" ? 505465 : 1057219 };
+    return res.json({
+      data: {
+        type,
+        time_period: "yearly",
+        units_in: "crore",
+        full_statement: Object.entries(rows).map(([particular, value]) => ({
+          particular,
+          history: [{ period: "Mar 2026", value }],
+        })),
+      },
+    });
+  }
   if (req.path.endsWith("/income-statement")) {
     const basis =
       req.query.basis === "standalone" ? "standalone" : "consolidated";
@@ -502,7 +523,7 @@ try {
     "Days Payable",
     "Cash Conversion Cycle",
     "Working Capital Days",
-    "ROCE (year-end)",
+    "ROCE %",
   ]);
   await evaluate(
     "document.querySelector('#stock-ratios .stock-basis-link').click()",
@@ -516,11 +537,11 @@ try {
   await waitFor(
     "!!document.querySelector('.annual-inputs input[name=\"2026-03inventory\"]')",
   );
-  assert.equal(
+  assert.deepEqual(
     await evaluate(
-      "document.querySelectorAll('[data-metric=inventoryDays]').length",
+      "[...document.querySelectorAll('[data-metric=inventoryDays]')].map(el=>el.innerText)",
     ),
-    0,
+    ["—", "—"],
   );
   await evaluate(`(()=>{
     const panel=document.querySelector('.annual-inputs');
@@ -607,7 +628,7 @@ try {
     });
     await waitFor(`location.pathname === '/company/RELIANCE' &&
       document.querySelector('#stock-fundamentals button')?.disabled === false &&
-      document.querySelectorAll('[data-metric=rocePct]').length === 2`);
+      document.querySelectorAll('[data-metric=rocePct]').length === 12`);
     await waitFor(`(() => {
       const nav = document.querySelector('.stock-section-nav');
       const top = document.querySelector('#stock-ratios').getBoundingClientRect().top;
@@ -618,8 +639,37 @@ try {
       await evaluate(
         "[...document.querySelectorAll('[data-metric=rocePct]')].at(-1).innerText",
       ),
-      "28.89%",
+      "9%",
     );
+    assert.ok(
+      await evaluate(
+        `document.querySelector('[data-metric=rocePct]:last-child').title.includes("9.18%")`,
+      ),
+    );
+    assert.deepEqual(
+      await evaluate(
+        `[...document.querySelectorAll('.annual-history thead th')].slice(1).map(th=>th.textContent)`,
+      ),
+      Array.from({ length: 12 }, (_, i) => "Mar " + (2015 + i)),
+    );
+    assert.equal(
+      await evaluate(
+        `document.querySelectorAll('.annual-history td[data-metric]').length`,
+      ),
+      72,
+    );
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.annual-history td:last-child').getBoundingClientRect().right<=innerWidth`,
+      ),
+    );
+    if (process.env.UI_SCREENSHOTS) {
+      const shot = await send("Page.captureScreenshot", { format: "png" });
+      await writeFile(
+        ".preview/annual-" + (await evaluate("innerWidth")) + ".png",
+        Buffer.from(shot.data, "base64"),
+      );
+    }
   }
   await checkRatiosLink();
   await send("Emulation.setDeviceMetricsOverride", {

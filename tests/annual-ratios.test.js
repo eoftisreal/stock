@@ -29,11 +29,15 @@ const annual = {
   filings,
 };
 const metrics = (result) =>
-  Object.fromEntries(result.rows.map((r) => [r.key, r.values[0]]));
+  Object.fromEntries(result.rows.map((r) => [r.key, r.values.at(-1)]));
 
 test("matched annual filing completes Reliance ratios using signed changes in inventory", () => {
   const result = computeHistoricalRatios(annual);
-  assert.deepEqual(result.periods, ["Mar 2026"]);
+  const years = Array.from({ length: 12 }, (_, i) => "Mar " + (2015 + i));
+  assert.deepEqual(result.periods, years);
+  assert.equal(result.details[0].receivables, 5315);
+  assert.equal(result.details[0].payables, 59407);
+  assert.equal(result.details[7].rev, 721634);
   assert.deepEqual(metrics(result), {
     debtorDays: 20,
     inventoryDays: 88,
@@ -43,7 +47,7 @@ test("matched annual filing completes Reliance ratios using signed changes in in
     rocePct: 9.18,
   });
   assert.equal(result.cogsBasis, "materials");
-  assert.equal(result.details[0].cogs, 688663);
+  assert.equal(result.details.at(-1).cogs, 688663);
   assert.deepEqual(result.missingInputs, []);
   const standalone = computeHistoricalRatios({
     filings,
@@ -51,7 +55,17 @@ test("matched annual filing completes Reliance ratios using signed changes in in
     incomePayload: statement({ Revenue: 505465 }, "standalone"),
     balancePayload: statement({ "Total Assets": 1165809 }, "standalone"),
   });
-  assert.equal(standalone.details[0].receivables, 16641);
+  assert.equal(standalone.details.at(-1).receivables, 16641);
+  assert.equal(standalone.details[0].receivables, 4661);
+  assert.deepEqual(standalone.periods, years);
+  for (const report of [result, standalone]) {
+    assert.equal(report.rows.length, 6);
+    for (const row of report.rows) {
+      assert.equal(row.values.length, 12);
+      assert.ok(row.values.every(Number.isFinite));
+    }
+    for (const d of report.details) assert.ok(filings.sources[d.source]);
+  }
   assert.equal(metrics(standalone).debtorDays, 12);
 });
 
@@ -80,7 +94,8 @@ test("entered costs replace estimates only, and missing costs never default to r
   const manual = { "2026-03": { inventory: 0, cogs: 730000 } };
   const entered = computeHistoricalRatios({ ...annual, manual });
   assert.equal(metrics(entered).inventoryDays, 83);
-  assert.equal(entered.cogsBasis, "cogs");
+  assert.equal(entered.details.at(-1).costBasis, "cogs");
+  assert.equal(entered.details[0].costBasis, "materials");
   const reported = computeHistoricalRatios({
     ...annual,
     manual,

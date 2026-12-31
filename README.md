@@ -12,7 +12,9 @@ Signed figures show the difference from the baseline. For example, an ROE of 18%
 
 Open **Ratios** on a company page. The table uses closing balances, a 365-day year and unrounded components for the cash conversion cycle. Expand the inputs to check the calculations or supply missing figures in ₹ crore. Saved inputs stay in the browser workspace and are included in its backup. They are scoped to the instrument, reporting basis and fiscal period.
 
-For Reliance Industries, `data/annual-filings.json` supplements missing items from the linked FY24 and FY26 filings for March 2023–2026. Each entry requires a matching total asset figure. These figures are maintained manually. No extra data service is called. An ≈ marks a cost of sales estimate using materials, purchases and inventory changes or an operating profit approximation for EBIT. Reported figures take priority.
+The table shows up to 12 years. For Reliance Industries, `data/annual-filings.json` covers March 2015–2026 using the six linked reports and recent annual statement totals. The archive is maintained manually. A matching total asset figure in an overlapping year verifies the selected basis before extending the history. Conflicting years are excluded from supplementation. No extra data service is called.
+
+An ≈ beside a row identifies estimates using materials, purchases and inventory changes for cost of sales or operating profit for EBIT. Hover over a cell for its basis and value. Open **Inputs & formulas** to see the figures, filing links and year-end ROCE to two decimal places. The main table rounds ROCE to a whole percentage.
 
 ## Deploy to Render
 

@@ -1223,7 +1223,6 @@ export default function Company({
               </button>
             </p>
           </div>
-          <span className="stock-section-hint">Annual filings</span>
         </div>
 
         {busy && !historicalRatios.hasAnyData ? (

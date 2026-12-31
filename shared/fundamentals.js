@@ -636,6 +636,26 @@ export function computeHistoricalRatios({
     /^(shareholders[’']? equity|total equity|net worth|total shareholders[’']? funds?)$/i,
   ]);
 
+  // Verify the instrument and basis against an overlapping statement before
+  // extending the history. Never overwrite a restated or conflicting year.
+  const archive = Object.entries(filings?.[basis] ?? {});
+  if (archive.some(([key, row]) => totalAssets.get(key) === row.assets)) {
+    for (const [key, row] of archive) {
+      if (!Number.isFinite(row.assets) || !(row.revenue > 0)) continue;
+      if (periodLabels.has(key) && totalAssets.get(key) !== row.assets)
+        continue;
+      periodLabels.set(key, formatPeriod(key));
+      for (const [map, value] of [
+        [totalAssets, row.assets],
+        [sales, row.revenue],
+        [pbt, row.pbt],
+        [currentAssets, row.currentAssets],
+        [currentLiabilities, row.currentLiabilities],
+      ]) {
+        if (!map.has(key) && Number.isFinite(value)) map.set(key, value);
+      }
+    }
+  }
   const allKeys = [...periodLabels.keys()].sort();
   const missingInputs = new Set();
   const details = [];
@@ -772,7 +792,7 @@ export function computeHistoricalRatios({
     },
     {
       key: "rocePct",
-      label: "ROCE (year-end)",
+      label: "ROCE %",
       unit: "%",
       emphasis: true,
       values: roceValues,
@@ -804,7 +824,8 @@ export function computeHistoricalRatios({
     .filter(
       (i) =>
         rows.some((row) => row.values[i] != null) || sales.get(allKeys[i]) > 0,
-    );
+    )
+    .slice(-12);
   const periods = activeIndices.map((i) => periodLabels.get(allKeys[i]));
   const visibleDetails = activeIndices.map((i) => details[i]);
   for (const d of visibleDetails) {
