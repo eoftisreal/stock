@@ -312,6 +312,71 @@ function validWorkspace(w) {
   return validateWorkspace(w, INITIAL);
 }
 
+function SignalDetails({ stock, signal, onDismiss }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    dialog.current.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="signal-details"
+      aria-labelledby="signal-title"
+      onClose={onDismiss}
+      onClick={(e) => {
+        if (e.target === dialog.current) dialog.current.close();
+      }}
+    >
+      <div>
+        <div className="signal-heading">
+          <div>
+            <small className="muted">{stock.symbol} · NSE</small>
+            <h2 id="signal-title">{stock.name}</h2>
+          </div>
+          <button
+            aria-label="Close signal details"
+            onClick={() => dialog.current.close()}
+          >
+            ✕
+          </button>
+        </div>
+        {signal.matches.map(({ text, tone, rule, fields }, index) => (
+          <section key={index}>
+            <span className={`signal-pill ${tone}`}>{text}</span>
+            <p>{rule}</p>
+            {fields.map((field) => {
+              const info = metricProvenance(stock, field);
+              const period = /^\d{4}-\d\d-\d\dT/.test(info.period)
+                ? formatAsOfTime(info.period)
+                : info.period;
+              return (
+                <div className="signal-metric" key={field}>
+                  <span>
+                    {FIELDS[field][0]} <b>{fmtCompact(stock[field], field)}</b>
+                  </span>
+                  <small className="muted">
+                    {/^https:\/\//i.test(info.url) ? (
+                      <a href={info.url} target="_blank" rel="noreferrer">
+                        {info.source}
+                      </a>
+                    ) : (
+                      info.source
+                    )}
+                    {period && period !== "Unknown" && " · " + period}
+                    {info.basis &&
+                      info.basis !== "Unknown" &&
+                      " · " + info.basis}
+                  </small>
+                </div>
+              );
+            })}
+          </section>
+        ))}
+      </div>
+    </dialog>
+  );
+}
+
 function initial() {
   try {
     return validWorkspace(readStored("stockscope.v2", INITIAL));
@@ -398,6 +463,7 @@ export default function App() {
   const [marketOverviewError, setMarketOverviewError] = useState("");
   const [marketOverviewRefresh, setMarketOverviewRefresh] = useState(0);
   const [overviewTime, setOverviewTime] = useState("");
+  const [signalSymbol, setSignalSymbol] = useState(null);
 
   const task = useRef(null);
   const cmdInputRef = useRef(null);
@@ -569,6 +635,7 @@ export default function App() {
 
   useEffect(() => {
     function onKeyDown(e) {
+      if (document.querySelector(".signal-details[open]")) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((o) => !o);
@@ -1346,6 +1413,8 @@ export default function App() {
   }, [debouncedCmd, allRows]);
 
   const activePresetObj = PRESETS.find((p) => p.query === applied && applied);
+  const signalStock =
+    signalSymbol && rows.find((row) => row.symbol === signalSymbol);
   const asOfStamp = formatAsOfTime(lastQuoteFetch);
   // Keep the user's own selection available while browsing other views.
   const matchingView = COLUMN_VIEWS.find(
@@ -1366,6 +1435,13 @@ export default function App() {
 
   return (
     <div className="app">
+      {signalStock && (
+        <SignalDetails
+          stock={signalStock}
+          signal={computeSignalValue(signalStock, applied, screening.fields)}
+          onDismiss={() => setSignalSymbol(null)}
+        />
+      )}
       <header
         className={
           tab === "Compare" && !company ? "comparison-header" : undefined
@@ -2691,7 +2767,7 @@ export default function App() {
                               </th>
                               <th className="signal-cell">
                                 <span>Signal / Match Driver</span>
-                                <small>Why it matched</small>
+                                <small>Click for rules &amp; sources</small>
                               </th>
                               {columns.map((k) => (
                                 <th
@@ -2734,7 +2810,11 @@ export default function App() {
                                   </tr>
                                 ))
                               : visible.map((r) => {
-                                  const signal = computeSignalValue(r, applied);
+                                  const signal = computeSignalValue(
+                                    r,
+                                    applied,
+                                    screening.fields,
+                                  );
                                   const spark = buildSparklinePoints(r);
                                   const isRatioPending =
                                     pendingRatios.includes(r.symbol) ||
@@ -2772,11 +2852,23 @@ export default function App() {
                                         </small>
                                       </td>
                                       <td className="signal-cell">
-                                        <span
+                                        <button
+                                          type="button"
+                                          aria-haspopup="dialog"
+                                          aria-label={`${r.symbol} · ${signal.text} · Show signal details`}
+                                          title={signal.rule}
+                                          onClick={() =>
+                                            setSignalSymbol(r.symbol)
+                                          }
                                           className={`signal-pill ${signal.tone}`}
                                         >
                                           {signal.text}
-                                        </span>
+                                          {signal.matches.length > 1 && (
+                                            <span className="signal-count">
+                                              +{signal.matches.length - 1}
+                                            </span>
+                                          )}
+                                        </button>
                                       </td>
                                       {columns.map((k) => (
                                         <td

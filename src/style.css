@@ -1081,6 +1081,81 @@ td:first-child {
   text-align: left;
 }
 
+.signal-cell button {
+  border: 1px solid transparent;
+  min-height: 30px;
+}
+
+.signal-cell button:hover {
+  border-color: currentColor;
+}
+
+.signal-count {
+  border-left: 1px solid currentColor;
+  padding-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-details {
+  width: min(460px, 92vw);
+  max-height: 84dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-bg);
+  color: var(--text-primary);
+  box-shadow: 0 18px 56px rgb(0 0 0 / 20%);
+  overflow-wrap: anywhere;
+}
+
+.signal-details::backdrop {
+  background: rgb(8 18 36 / 50%);
+}
+
+.signal-heading {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: var(--panel-bg);
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.signal-heading h2 {
+  margin: 2px 0 0;
+  font-size: 17px;
+}
+
+.signal-details section {
+  padding: 16px 20px;
+  font-size: 13px;
+}
+
+.signal-details section + section {
+  border-top: 1px solid var(--line);
+}
+
+.signal-details p {
+  margin: 8px 0;
+}
+
+.signal-metric {
+  display: grid;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-metric b {
+  float: right;
+}
+
+.signal-metric a {
+  color: var(--brand-blue);
+}
+
 .signal-pill {
   display: inline-flex;
   align-items: center;

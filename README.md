@@ -39,6 +39,10 @@ For manual Web Service setup, use `npm ci --include=dev && npm run build` to bui
    - Strict `font-variant-numeric: tabular-nums` and right-aligned numerical columns paired with sticky left company identifier columns.
    - **Overview**, **Valuation**, **Quality** and **Trading** show different metrics for the same results. Use **Columns** to customize the table and **My columns** to return to your selection. CSV exports follow the visible metrics.
 
+### Screener signals
+
+Click a signal to see the rule, underlying figures, source and available reporting period. The count shows how many additional rules matched. An active formula takes priority. Otherwise the screener checks capital returns, debt, proximity to the yearly high and the session move first. It then checks profit and sales changes (over 15% and 10% in either direction), negative ROE, operating margin above 20%, dividend yield above 2% with positive P/E, positive P/E below 15, debt to equity below 0.5 and prices within 10% of the yearly low. A neutral summary appears when no rule matches. These thresholds describe the screen and do not constitute a recommendation.
+
 ## Quick Start
 
 Company market capitalization (₹ crore), dividend yield (%), and latest quarterly promoter holding (%) load alongside ratios from public Screener.in company pages. Values are cached with the fundamentals for up to 24 hours. Reported zero dividends remain 0%; missing promoter rows or latest-quarter values remain unavailable. Source details appear in the company view, including the promoter reporting quarter. The source must be reachable from the server. Missing or blocked responses leave the value unavailable while preserving Upstox ratios; CSV/JSON imports remain available for missing coverage. Upstox profile sector market cap is never substituted for company market cap.

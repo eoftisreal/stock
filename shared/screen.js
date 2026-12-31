@@ -440,110 +440,213 @@ export const BUCKET_FILTERS = [
   },
 ];
 
-export function computeSignalValue(stock = {}, activeQuery = "") {
-  stock = { ...stock };
-  for (const key of Object.keys(FIELDS))
-    if (metricState(stock, key) !== "valid") stock[key] = null;
-  const q = String(activeQuery || "").toLowerCase();
-  const parts = [];
+const signalNames = {
+  price: "Price",
+  change: "Day",
+  volume: "Vol",
+  high52: "52W high",
+  low52: "52W low",
+  marketCap: "Cap",
+  pe: "P/E",
+  pb: "P/B",
+  roe: "ROE",
+  roce: "ROCE",
+  debtEquity: "D/E",
+  dividendYield: "Yield",
+  salesGrowth: "Sales",
+  profitGrowth: "Profit",
+  opm: "Margin",
+  eps: "EPS",
+  promoterHolding: "Promoters",
+};
 
-  if (q.includes("roce") && stock.roce != null) {
-    parts.push(`ROCE ${stock.roce.toFixed(1)}%`);
-  }
-  if (q.includes("roe") && stock.roe != null) {
-    parts.push(`ROE ${stock.roe.toFixed(1)}%`);
-  }
-  if ((q.includes("pe") || q.includes("p/e")) && stock.pe != null) {
-    parts.push(`P/E ${stock.pe.toFixed(1)}`);
-  }
-  if (q.includes("debt") && stock.debtEquity != null) {
-    parts.push(`D/E ${stock.debtEquity.toFixed(2)}`);
-  }
-  if (q.includes("dividend") && stock.dividendYield != null) {
-    parts.push(`Yield ${stock.dividendYield.toFixed(2)}%`);
-  }
-  if (q.includes("sales growth") && stock.salesGrowth != null) {
-    parts.push(`Sales +${stock.salesGrowth.toFixed(1)}%`);
-  }
-  if (q.includes("profit growth") && stock.profitGrowth != null) {
-    parts.push(`Profit +${stock.profitGrowth.toFixed(1)}%`);
-  }
-  if (q.includes("high52") && stock.price != null && stock.high52 > 0) {
-    parts.push(`${((stock.price / stock.high52) * 100).toFixed(0)}% of 52W H`);
-  }
-  if (q.includes("low52") && stock.price != null && stock.low52 > 0) {
-    parts.push(
-      `${((stock.price / stock.low52 - 1) * 100).toFixed(1)}% above 52W L`,
-    );
-  }
+function signalMetric(stock, key) {
+  const value = stock[key];
+  const unit = FIELDS[key][1];
+  const number = value.toLocaleString("en-IN", {
+    minimumFractionDigits: ["volume", "marketCap"].includes(key) ? 0 : 1,
+    maximumFractionDigits: ["volume", "marketCap"].includes(key)
+      ? 0
+      : ["debtEquity", "price", "change"].includes(key)
+        ? 2
+        : 1,
+  });
+  const sign =
+    value > 0 && ["change", "salesGrowth", "profitGrowth"].includes(key)
+      ? "+"
+      : "";
+  return (
+    signalNames[key] +
+    " " +
+    sign +
+    (unit.startsWith("₹") ? "₹" : "") +
+    number +
+    (unit === "%" ? "%" : key === "marketCap" ? " Cr" : "")
+  );
+}
 
-  if (parts.length > 0) {
-    return {
-      text: parts.slice(0, 2).join(" · "),
-      tone: "strong",
-    };
+// The first match is the table badge. Keep the other matches and their
+// inputs so a user can see why each rule fired without another API call.
+export function computeSignalValue(row = {}, activeQuery = "", queryFields) {
+  const stock = {};
+  for (const key of Object.keys(FIELDS)) {
+    if (metricState(row, key) === "valid") stock[key] = row[key];
   }
-
-  // Fallback intelligent signal driver when no specific query field is active
-  if (
-    stock.roce != null &&
-    stock.roce >= 18 &&
-    stock.pe != null &&
-    stock.pe > 0 &&
-    stock.pe <= 25
-  ) {
-    return {
-      text: `Quality GARP · ROCE ${stock.roce.toFixed(1)}%`,
-      tone: "strong",
-    };
-  }
-  if (stock.roe != null && stock.roe >= 18) {
-    return {
-      text: `High ROE (${stock.roe.toFixed(1)}%)`,
-      tone: "strong",
-    };
-  }
-  if (stock.debtEquity === 0) {
-    return {
-      text: "Debt-Free Balance Sheet",
-      tone: "strong",
-    };
-  }
-  if (
-    stock.price != null &&
-    stock.high52 > 0 &&
-    stock.price >= stock.high52 * 0.95
-  ) {
-    return {
-      text: `Near 52W High (${((stock.price / stock.high52) * 100).toFixed(0)}%)`,
-      tone: "strong",
-    };
-  }
-  if (stock.change != null && Math.abs(stock.change) >= 1.5) {
-    return {
-      text:
-        stock.change > 0
-          ? `Session Gainer (+${stock.change.toFixed(2)}%)`
-          : `Session Pullback (${stock.change.toFixed(2)}%)`,
-      tone: stock.change > 0 ? "strong" : "warning",
-    };
-  }
-  if (stock.pe != null && stock.pe > 0) {
-    return {
-      text: `P/E ${stock.pe.toFixed(1)}${stock.roe != null ? ` · ROE ${stock.roe.toFixed(1)}%` : ""}`,
-      tone: "neutral",
-    };
-  }
-  if (stock.price != null) {
-    return {
-      text: "Quote snapshot available",
-      tone: "neutral",
-    };
-  }
-  return {
-    text: "Catalogue Instrument",
-    tone: "muted",
+  const matches = [];
+  const add = (text, tone, rule, fields) => {
+    if (matches[0]?.text === text) return;
+    matches.push({ text, tone, rule, fields });
   };
+  const summary = (fields) =>
+    fields
+      .slice(0, 2)
+      .map((k) => signalMetric(stock, k))
+      .join(" · ");
+  if (activeQuery) {
+    const fields = (queryFields ?? compileQuery(activeQuery).fields).filter(
+      (k) => stock[k] != null,
+    );
+    if (fields.length) {
+      const decline = fields.some(
+        (k) =>
+          ["change", "salesGrowth", "profitGrowth", "roe"].includes(k) &&
+          stock[k] < 0,
+      );
+      add(summary(fields), decline ? "warning" : "strong", activeQuery, fields);
+    }
+  }
+
+  const {
+    pe,
+    roe,
+    roce,
+    debtEquity,
+    price,
+    high52,
+    low52,
+    change,
+    profitGrowth,
+    salesGrowth,
+    opm,
+    dividendYield,
+  } = stock;
+  if (roce >= 18 && pe > 0 && pe <= 25)
+    add(
+      "Quality GARP · " + signalMetric(stock, "roce"),
+      "strong",
+      "ROCE is at least 18% and P/E is above 0 and at most 25.",
+      ["roce", "pe"],
+    );
+  if (roe >= 18)
+    add(
+      "High ROE (" + roe.toFixed(1) + "%)",
+      "strong",
+      "Return on equity is at least 18%.",
+      ["roe"],
+    );
+  if (debtEquity === 0)
+    add(
+      "D/E reported as 0",
+      "strong",
+      "The reported debt-to-equity ratio is zero at the available precision.",
+      ["debtEquity"],
+    );
+  const validRange = !(low52 > 0 && high52 > 0 && low52 >= high52);
+  if (validRange && high52 > 0 && price >= high52 * 0.95 && price <= high52)
+    add(
+      "Near 52W High (" + Math.round((price / high52) * 100) + "%)",
+      "strong",
+      "The price is within 5% of its 52-week high.",
+      ["price", "high52"],
+    );
+  if (Math.abs(change) >= 1.5)
+    add(
+      (change > 0 ? "Session Gainer (+" : "Session Pullback (") +
+        change.toFixed(2) +
+        "%)",
+      change > 0 ? "strong" : "warning",
+      "The price moved at least 1.5% from the previous close.",
+      ["change"],
+    );
+
+  // Use the screener's growth, margin, dividend and valuation thresholds.
+  // Mirror growth thresholds for declines so negative changes remain visible.
+  for (const [key, value, limit] of [
+    ["profitGrowth", profitGrowth, 15],
+    ["salesGrowth", salesGrowth, 10],
+  ]) {
+    if (Math.abs(value) > limit)
+      add(
+        signalMetric(stock, key),
+        value > 0 ? "strong" : "warning",
+        (key === "profitGrowth" ? "Profit" : "Sales") +
+          (value > 0 ? " rose" : " fell") +
+          " by more than " +
+          limit +
+          "%.",
+        [key],
+      );
+  }
+  if (roe < 0)
+    add(
+      signalMetric(stock, "roe"),
+      "warning",
+      "Return on equity is negative.",
+      ["roe"],
+    );
+  if (opm > 20)
+    add(signalMetric(stock, "opm"), "strong", "Operating margin exceeds 20%.", [
+      "opm",
+    ]);
+  if (dividendYield > 2 && pe > 0)
+    add(
+      signalMetric(stock, "dividendYield"),
+      "neutral",
+      "Dividend yield exceeds 2% and P/E is positive.",
+      ["dividendYield", "pe"],
+    );
+  if (pe > 0 && pe < 15)
+    add(
+      "P/E below 15 · " + pe.toFixed(2) + "×",
+      "neutral",
+      "P/E falls in the screener’s positive, below-15 range.",
+      ["pe"],
+    );
+  if (debtEquity > 0 && debtEquity < 0.5)
+    add(
+      "Low debt · " + signalMetric(stock, "debtEquity"),
+      "neutral",
+      "Reported debt to equity is above zero and below 0.5.",
+      ["debtEquity"],
+    );
+  if (validRange && low52 > 0 && price >= low52 && price <= low52 * 1.1)
+    add(
+      "Near 52W low · +" + ((price / low52 - 1) * 100).toFixed(1) + "%",
+      "neutral",
+      "The price is within 10% of its 52-week low.",
+      ["price", "low52"],
+    );
+
+  if (!matches.length) {
+    const fields = ["pe", "roe", "change", "price"]
+      .filter((k) => stock[k] != null && (k !== "pe" || pe > 0))
+      .slice(0, 2);
+    if (fields.length)
+      add(
+        summary(fields),
+        "neutral",
+        "No signal threshold matched the available data. These are the latest available figures.",
+        fields,
+      );
+    else
+      add(
+        "Data unavailable",
+        "muted",
+        "No usable quote or matching company metrics are available yet.",
+        [],
+      );
+  }
+  return { ...matches[0], matches };
 }
 
 export const numeric = (v) =>

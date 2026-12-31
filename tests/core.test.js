@@ -341,6 +341,108 @@ test("v4 strategy presets and bucket filters compile cleanly and generate signal
   assert.equal(sig.tone, "strong");
 });
 
+test("signals use growth and valuation before falling back to a neutral summary", () => {
+  const row = {
+    pe: 17.14,
+    roe: 8.69,
+    profitGrowth: 17.77,
+    salesGrowth: 9.65,
+    debtEquity: 0.43,
+    price: 1231,
+    low52: 1152.2,
+  };
+  const signal = computeSignalValue(row);
+  assert.equal(signal.text, "Profit +17.8%");
+  assert.deepEqual(
+    signal.matches.map((m) => m.fields),
+    [["profitGrowth"], ["debtEquity"], ["price", "low52"]],
+  );
+  assert.equal(
+    computeSignalValue({ pe: 10.53, roe: 13.75 }).text,
+    "P/E below 15 · 10.53×",
+  );
+  const finance = computeSignalValue({
+    pe: 31.74,
+    roe: 17.61,
+    profitGrowth: 15.22,
+    salesGrowth: 19.11,
+  });
+  assert.deepEqual(
+    finance.matches.map((m) => m.text),
+    ["Profit +15.2%", "Sales +19.1%"],
+  );
+  const neutral = computeSignalValue({
+    pe: 15,
+    roe: 13.75,
+    profitGrowth: 15,
+    salesGrowth: 10,
+    opm: 20,
+    dividendYield: 2,
+    debtEquity: 0.5,
+  });
+  assert.equal(neutral.tone, "neutral");
+  assert.equal(neutral.matches.length, 1);
+  assert.equal(neutral.text, "P/E 15.0 · ROE 13.8%");
+});
+
+test("signal priorities preserve screening fields and avoid substring matches", () => {
+  const row = { opm: 21, pe: 12, roe: 20, profitGrowth: -21, roce: 30 };
+  assert.match(computeSignalValue(row).text, /Quality GARP/);
+  const active = computeSignalValue(row, "Operating margin > 20");
+  assert.equal(active.text, "Margin 21.0%");
+  assert.deepEqual(active.fields, ["opm"]);
+  const decline = computeSignalValue(row, "profitGrowth < 0");
+  assert.equal(decline.text, "Profit -21.0%");
+  assert.equal(decline.tone, "warning");
+  assert.equal(
+    decline.matches.filter((m) => m.text === decline.text).length,
+    1,
+  );
+  assert.equal(computeSignalValue({ profitGrowth: -20 }).tone, "warning");
+  assert.equal(computeSignalValue({ salesGrowth: -12 }).tone, "warning");
+  assert.equal(computeSignalValue({ price: 95, high52: 100 }).tone, "strong");
+  assert.equal(computeSignalValue({ change: -1.5 }).tone, "warning");
+});
+
+test("signal rules reject unavailable, invalid and inapplicable values", () => {
+  const bad = {
+    profitGrowth: 60,
+    profitGrowthState: "unavailable",
+    salesGrowth: Infinity,
+    roe: -400,
+    pe: NaN,
+    price: 100,
+    high52: 90,
+    low52: 110,
+  };
+  assert.equal(computeSignalValue(bad).text, "Price ₹100.0");
+  assert.equal(
+    computeSignalValue({
+      sector: "Banking",
+      debtEquity: 0,
+      opm: 27,
+      roce: 32,
+      pe: 18,
+    }).text,
+    "P/E 18.0",
+  );
+  assert.equal(
+    computeSignalValue({
+      instrumentType: "ETF",
+      pe: 10,
+      roe: 19,
+      profitGrowth: 20,
+      change: 1,
+    }).text,
+    "Day +1.0%",
+  );
+  assert.equal(computeSignalValue({}).tone, "muted");
+  assert.equal(
+    computeSignalValue({ dividendYield: 3, pe: 25 }).text,
+    "Yield 3.0%",
+  );
+});
+
 test("v4 explainFundamental and computeExecutiveVerdict generate plain-English narratives", () => {
   const peInfo = explainFundamental("pe", 20, 25);
   assert.equal(peInfo.status, "strong");

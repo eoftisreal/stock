@@ -55,6 +55,10 @@ const ratios = (symbol) => ({
   epsBasis: "consolidated",
   epsUrl: "https://www.screener.in/company/VISL/consolidated/#profit-loss",
   epsInputs: { row: "EPS in Rs", shareCount: null },
+  profitGrowth: 17.77,
+  profitGrowthSource: "Fixture growth",
+  profitGrowthAsOf: "Mar 2026",
+  salesGrowth: 12.2,
   supplementalVersion: 3,
 });
 const app = express();
@@ -277,6 +281,31 @@ try {
     ),
   );
   assert.ok(!ratioRequests.some((req) => req.symbols.includes("TATAGOLD")));
+  const openSignals = async () => {
+    await waitFor(
+      `document.querySelector('.results tbody tr:first-child .signal-count')?.textContent==='+1'`,
+    );
+    await evaluate(
+      "document.querySelector('.results tbody tr:first-child .signal-pill').click()",
+    );
+    await waitFor(
+      "document.querySelector('.signal-details[open]')?.innerText.includes('Profit +17.8%')",
+    );
+    const content = await evaluate(
+      "document.querySelector('.signal-details').innerText",
+    );
+    assert.match(content, /Sales \+12.2%/);
+    assert.match(content, /Fixture growth · Mar 2026/);
+    assert.match(content, /more than 15%/);
+    assert.ok(
+      await evaluate(
+        "document.querySelector('.signal-details').scrollWidth <= document.querySelector('.signal-details').clientWidth",
+      ),
+    );
+    await evaluate("document.querySelector('.signal-heading button').click()");
+    await waitFor("!document.querySelector('.signal-details')");
+  };
+  await openSignals();
   await evaluate("document.querySelector('.page-coverage button').click()");
   await waitFor(
     `[...document.querySelectorAll('.results tr')].some(tr=>tr.innerText.includes("VISL") && tr.innerText.includes("12,345"))`,
@@ -393,6 +422,7 @@ try {
     `document.querySelector('button[aria-label="Toggle color theme"]').click()`,
   );
   await waitFor("document.documentElement.dataset.theme === 'dark'");
+  await openSignals();
   await evaluate("document.querySelector('.column-views button').click()");
   await waitFor(
     "document.querySelector('.column-views [aria-pressed=true]').innerText==='Overview'",
