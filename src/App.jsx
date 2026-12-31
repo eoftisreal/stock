@@ -603,6 +603,12 @@ export default function App() {
   }, [workspace.theme]);
 
   useEffect(() => {
+    if (!message || previousFundamentals) return;
+    const timer = setTimeout(() => setMessage(""), 4500);
+    return () => clearTimeout(timer);
+  }, [message, previousFundamentals]);
+
+  useEffect(() => {
     try {
       localStorage.setItem("stockscope.v2", JSON.stringify(workspace));
       setStorageError("");
@@ -1768,7 +1774,7 @@ export default function App() {
           </div>
         )}
         {message && (
-          <div role="status" className="notice success">
+          <div role="status" className="notice success toast-floating">
             <span>{message}</span>
             <div className="actions">
               {previousFundamentals && (

@@ -404,19 +404,29 @@ try {
     await evaluate(
       `document.querySelector('.stock-section-nav a[href="#${id}"]').click()`,
     );
-    await evaluate(
-      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))",
-    );
+    await evaluate(`new Promise((resolve) => {
+      let last = -1, stable = 0;
+      const start = Date.now();
+      const tick = () => {
+        const y = window.scrollY;
+        if (y === last) stable++;
+        else { last = y; stable = 0; }
+        if ((stable >= 3 && Date.now() - start > 180) || Date.now() - start > 1500) resolve();
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    })`);
     const navState = await evaluate(`(() => {
       const el = document.getElementById(${JSON.stringify(id)});
       const rect = el.getBoundingClientRect();
       return {
         hash: location.hash,
         scrollY: window.scrollY,
-        top: rect.top,
-        bottom: rect.bottom,
+        top: Math.round(rect.top),
+        bottom: Math.round(rect.bottom),
         viewportHeight: window.innerHeight,
         active: document.querySelector('.stock-section-nav a.active')?.getAttribute('href'),
+        navTop: Math.round(document.querySelector('.stock-section-nav').getBoundingClientRect().top),
       };
     })()`);
     assert.equal(navState.hash, `#${id}`);
@@ -429,7 +439,16 @@ try {
       navState.top < navState.viewportHeight && navState.bottom > 0,
       `${id} is not visible after clicking its tab (${JSON.stringify(navState)})`,
     );
+    assert.ok(
+      navState.navTop >= 0 && navState.navTop < 120,
+      `sticky section nav disappeared (${JSON.stringify(navState)})`,
+    );
   }
+  const orderCheck = await evaluate(`({
+    nav: [...document.querySelectorAll('.stock-section-nav a')].map(a => a.getAttribute('href').slice(1)),
+    dom: [...document.querySelectorAll('.stock-page > section')].filter(s => s.id !== 'stock-chart').map(s => s.id),
+  })`);
+  assert.deepEqual(orderCheck.nav, orderCheck.dom);
   console.log("Company section tabs keep scroll position on target section");
   await send("Emulation.setDeviceMetricsOverride", {
     width: 390,

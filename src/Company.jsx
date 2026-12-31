@@ -116,6 +116,45 @@ const CHART_RANGES = [
   [7305, "20Y"],
 ];
 
+const SECTION_IDS = [
+  "stock-overview",
+  "stock-fundamentals",
+  "stock-analysis",
+  "stock-financials",
+  "stock-peers",
+  "stock-notes",
+];
+
+function ChevronIcon() {
+  return (
+    <svg
+      className="stock-chevron"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function formatRatioValue(item) {
+  if (typeof item.value !== "number" || !Number.isFinite(item.value))
+    return "—";
+  const fixed = ["pe", "pb", "debtEquity", "eps"].includes(item.key) ||
+    item.unit === "%";
+  return `${item.value.toLocaleString("en-IN", {
+    minimumFractionDigits: fixed ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}${item.unit}`;
+}
+
 export default function Company({
   stock,
   peers = [],
@@ -155,25 +194,20 @@ export default function Company({
     [profile, setProfile] = useState(null),
     [activeSection, setActiveSection] = useState(() => {
       const hash = window.location.hash.slice(1);
-      return [
-        "stock-overview",
-        "stock-fundamentals",
-        "stock-analysis",
-        "stock-financials",
-        "stock-peers",
-        "stock-notes",
-      ].includes(hash)
-        ? hash
-        : "stock-overview";
+      return SECTION_IDS.includes(hash) ? hash : "stock-overview";
     }),
     [statementState, setStatementState] = useState({}),
     [retry, setRetry] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(69);
   const chartContext = `${stock.symbol}:${days}:${unit}`;
   const activeChartContext = useRef(chartContext);
   activeChartContext.current = chartContext;
   const statementContext = useRef(null);
   const statementRequests = useRef({});
   const lastChart = useRef(null);
+  const lastRenderedChart = useRef({ symbol: stock.symbol, chart: [], windowReturnPct: null });
+  const infoRef = useRef(null);
+  const manualScrollUntil = useRef(0);
 
   useEffect(() => {
     document.body.classList.add("stock-detail-view");
@@ -181,22 +215,65 @@ export default function Company({
   }, []);
 
   useEffect(() => {
-    const validSections = new Set([
-      "stock-overview",
-      "stock-fundamentals",
-      "stock-analysis",
-      "stock-financials",
-      "stock-peers",
-      "stock-notes",
-    ]);
+    const header = document.querySelector("header");
+    const syncHeaderHeight = () => {
+      if (window.innerWidth <= 700) {
+        setHeaderHeight(0);
+        return;
+      }
+      setHeaderHeight(Math.round(header?.getBoundingClientRect().height || 69));
+    };
+    syncHeaderHeight();
+    const observer =
+      typeof ResizeObserver === "function" && header
+        ? new ResizeObserver(syncHeaderHeight)
+        : null;
+    observer?.observe(header);
+    window.addEventListener("resize", syncHeaderHeight);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", syncHeaderHeight);
+    };
+  }, []);
+
+  useEffect(() => {
     const onHashChange = () => {
       const hash = window.location.hash.slice(1);
-      if (validSections.has(hash)) setActiveSection(hash);
+      if (SECTION_IDS.includes(hash)) setActiveSection(hash);
       else if (!hash) setActiveSection("stock-overview");
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  useEffect(() => {
+    const onPointerDown = (event) => {
+      const el = infoRef.current;
+      if (el?.open && !el.contains(event.target)) el.open = false;
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, []);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver !== "function") return;
+    const targets = SECTION_IDS.map((id) => document.getElementById(id)).filter(
+      Boolean,
+    );
+    if (!targets.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (Date.now() < manualScrollUntil.current) return;
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible[0]?.target.id) setActiveSection(visible[0].target.id);
+      },
+      { rootMargin: "-22% 0px -60% 0px", threshold: 0 },
+    );
+    targets.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [peers.length]);
 
   function updateProfile(data) {
     setProfile((previous) => {
@@ -459,6 +536,29 @@ export default function Company({
     return ((last - first) / first) * 100;
   }, [closes]);
 
+  if (lastRenderedChart.current.symbol !== stock.symbol) {
+    lastRenderedChart.current = {
+      symbol: stock.symbol,
+      chart: [],
+      windowReturnPct: null,
+    };
+  }
+  if (chart.length) {
+    lastRenderedChart.current = {
+      symbol: stock.symbol,
+      chart,
+      windowReturnPct,
+    };
+  }
+  const showingStalePreview =
+    chartBusy && !chart.length && lastRenderedChart.current.chart.length > 0;
+  const displayedChart = showingStalePreview
+    ? lastRenderedChart.current.chart
+    : chart;
+  const displayedWindowReturn = showingStalePreview
+    ? lastRenderedChart.current.windowReturnPct
+    : windowReturnPct;
+
   const verdict = useMemo(
     () => computeExecutiveVerdict(enrichedStock, ratiosPayload),
     [enrichedStock, ratiosPayload],
@@ -578,7 +678,9 @@ export default function Company({
   const rangeLabel =
     CHART_RANGES.find(([value]) => value === days)?.[1] || `${days}D`;
   const chartTone =
-    windowReturnPct != null && windowReturnPct < 0 ? "negative" : "positive";
+    displayedWindowReturn != null && displayedWindowReturn < 0
+      ? "negative"
+      : "positive";
   const pricePosition = (low, high) =>
     Number.isFinite(low) &&
     Number.isFinite(high) &&
@@ -591,20 +693,23 @@ export default function Company({
       : null;
 
   return (
-    <div className="stock-page">
+    <div
+      className="stock-page"
+      style={{ "--stock-header-h": `${headerHeight}px` }}
+    >
       <div className="sectionhead stock-topbar">
         <button className="back" onClick={onBack} style={{ margin: 0 }}>
           ← {backLabel}{" "}
           <span className="stock-breadcrumb">/ {enrichedStock.symbol}</span>
         </button>
         <div className="actions">
-          <span className="provenance-pill ok">
+          <span className="provenance-pill ok stock-freshness-pill">
             <i />
-            Latest trade:{" "}
-            {formatAsOfTime(enrichedStock.quoteTime) || "time unavailable"}
-            {" · "}Retrieved:{" "}
-            {formatAsOfTime(enrichedStock.quoteRetrievedAt) ||
-              "time unavailable"}
+            {formatAsOfTime(enrichedStock.quoteTime) || "Time unavailable"}
+            <span className="stock-freshness-extra">
+              {" · "}Updated{" "}
+              {formatAsOfTime(enrichedStock.quoteRetrievedAt) || "unavailable"}
+            </span>
           </span>
           <button
             onClick={onCompare}
@@ -622,7 +727,7 @@ export default function Company({
             onClick={onWatch}
             aria-pressed={watched}
           >
-            {watched ? "★ In Watchlist" : "☆ Add to Watchlist"}
+            {watched ? "★ Watching" : "☆ Watch"}
           </button>
         </div>
       </div>
@@ -651,6 +756,7 @@ export default function Company({
                   <h1>{enrichedStock.name}</h1>
                   {profile?.company_profile && (
                     <details
+                      ref={infoRef}
                       className="stock-company-info"
                       onKeyDown={(e) => {
                         if (e.key === "Escape") {
@@ -664,12 +770,12 @@ export default function Company({
                         title="Company description"
                       >
                         <svg
-                          width="18"
-                          height="18"
+                          width="17"
+                          height="17"
                           viewBox="0 0 24 24"
                           fill="none"
                           stroke="currentColor"
-                          strokeWidth="1.7"
+                          strokeWidth="1.8"
                           aria-hidden="true"
                         >
                           <circle cx="12" cy="12" r="9" />
@@ -693,7 +799,7 @@ export default function Company({
                 <p className="muted tiny" style={{ margin: 0 }}>
                   ISIN {enrichedStock.key?.split("|")[1]}
                   {enrichedStock.source
-                    ? ` · Supplemental Data: ${enrichedStock.source} (as of ${enrichedStock.asOf})`
+                    ? ` · Supplemental: ${enrichedStock.source} (${enrichedStock.asOf})`
                     : ""}
                 </p>
               </div>
@@ -702,7 +808,7 @@ export default function Company({
               <div className="price-hero-line">
                 <strong className="bigprice">
                   {enrichedStock.price != null
-                    ? `₹${fmt(enrichedStock.price)}`
+                    ? fmtCompact(enrichedStock.price, "price")
                     : "₹—"}
                 </strong>
                 {enrichedStock.change != null && (
@@ -710,15 +816,16 @@ export default function Company({
                     className={`delta-pill ${enrichedStock.change >= 0 ? "positive" : "negative"}`}
                   >
                     {priceDeltaAbs != null
-                      ? `${priceDeltaAbs >= 0 ? "+" : ""}₹${fmt(priceDeltaAbs)} `
+                      ? `${priceDeltaAbs >= 0 ? "+" : ""}${fmtCompact(priceDeltaAbs, "price")} `
                       : ""}
-                    ({fmtDelta(enrichedStock.change)}) reported session
+                    ({fmtDelta(enrichedStock.change)})
                   </span>
                 )}
               </div>
-              <p className="muted tiny" style={{ margin: "6px 0 0" }}>
-                Previous Close: ₹{fmt(enrichedStock.previousClose)} · Open: ₹
-                {fmt(enrichedStock.open)}
+              <p className="muted tiny stock-price-sub">
+                Prev close {fmtCompact(enrichedStock.previousClose, "price")} ·
+                Open {fmtCompact(enrichedStock.open, "price")} · Reported
+                session
               </p>
             </div>
           </div>
@@ -731,25 +838,6 @@ export default function Company({
           className="stock-chart-body"
           aria-label="Stock price and volume chart"
         >
-          <div className="sectionhead">
-            <div>
-              <p className="eyebrow">PRICE & VOLUME</p>
-              <h2>
-                Price chart{" "}
-                {windowReturnPct != null && (
-                  <span
-                    className={`delta-pill ${windowReturnPct >= 0 ? "positive" : "negative"}`}
-                    style={{ marginLeft: 8 }}
-                  >
-                    {fmtDelta(windowReturnPct)}{" "}
-                    <span className="stock-window-label">
-                      past {rangeLabel}
-                    </span>
-                  </span>
-                )}
-              </h2>
-            </div>
-          </div>
           {chartError && chart.length > 0 && (
             <div className="notice error">
               <span>{chartError}</span>
@@ -758,20 +846,25 @@ export default function Company({
               </button>
             </div>
           )}
-          {chartError && !chart.length ? (
+          {chartError && !displayedChart.length ? (
             <div className="notice error">
               <span>{chartError}</span>
               <button onClick={() => setRetry((r) => r + 1)}>Retry</button>
             </div>
-          ) : chartBusy && !chart.length ? (
+          ) : chartBusy && !displayedChart.length ? (
             <div
               className="skeleton company-chart-placeholder"
-              style={{ width: "100%", marginTop: 16 }}
+              style={{ width: "100%" }}
             />
-          ) : chart.length ? (
-            <div className="chart">
+          ) : displayedChart.length ? (
+            <div
+              className={`chart stock-chart-stage ${chartBusy ? "is-loading" : ""}`}
+            >
+              {chartBusy && (
+                <div className="stock-chart-progress" aria-hidden="true" />
+              )}
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={chart}>
+                <ComposedChart data={displayedChart}>
                   <defs>
                     <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
                       <stop
@@ -818,11 +911,21 @@ export default function Company({
                       border: "1px solid var(--line)",
                       borderRadius: 10,
                       color: "var(--text-primary)",
+                      boxShadow: "0 10px 30px rgba(15, 23, 42, 0.12)",
                     }}
-                    labelStyle={{ color: "var(--text-secondary)" }}
+                    labelStyle={{
+                      color: "var(--text-secondary)",
+                      fontSize: 11,
+                      marginBottom: 4,
+                    }}
                     formatter={(v, k) => [fmt(v), k]}
                   />
-                  <Bar yAxisId="volume" dataKey="volume" fill="#cbd5e1" />
+                  <Bar
+                    yAxisId="volume"
+                    dataKey="volume"
+                    fill="var(--stock-volume-color)"
+                    isAnimationActive={false}
+                  />
                   <Area
                     yAxisId="price"
                     dataKey="close"
@@ -873,29 +976,39 @@ export default function Company({
                 </button>
               ))}
             </div>
-            <select
-              aria-label="Candle interval"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-            >
-              <option value="days">Daily</option>
-              <option value="weeks">Weekly</option>
-              <option value="months">Monthly</option>
-            </select>
+            <div className="stock-range-right">
+              {displayedWindowReturn != null && (
+                <span
+                  className={`delta-pill ${displayedWindowReturn >= 0 ? "positive" : "negative"}`}
+                >
+                  {fmtDelta(displayedWindowReturn)}{" "}
+                  <span className="stock-window-label">{rangeLabel}</span>
+                </span>
+              )}
+              <select
+                aria-label="Candle interval"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+              >
+                <option value="days">Daily</option>
+                <option value="weeks">Weekly</option>
+                <option value="months">Monthly</option>
+              </select>
+            </div>
           </div>
           <div className="chartfoot" role="status" aria-live="polite">
             <span>
-              Close · <b style={{ color: "#d97706" }}>SMA 20</b> ·{" "}
-              <b style={{ color: "#7c3aed" }}>SMA 50</b>
+              <i className="legend-swatch close" /> Close ·{" "}
+              <i className="legend-swatch sma20" /> SMA 20 ·{" "}
+              <i className="legend-swatch sma50" /> SMA 50
             </span>
             <span>
               RSI (14): {fmt(rsi(closes))} · {candles.length} {unit} candles
             </span>
             {candles.length > 0 && (
               <span>
-                Available history: {candles[0].timestamp.slice(0, 10)} to{" "}
-                {candles[candles.length - 1].timestamp.slice(0, 10)}. Coverage
-                depends on the listing date and published data.
+                {candles[0].timestamp.slice(0, 10)} →{" "}
+                {candles[candles.length - 1].timestamp.slice(0, 10)}
               </span>
             )}
           </div>
@@ -916,7 +1029,10 @@ export default function Company({
             href={`#${id}`}
             className={activeSection === id ? "active" : ""}
             aria-current={activeSection === id ? "location" : undefined}
-            onClick={() => setActiveSection(id)}
+            onClick={() => {
+              manualScrollUntil.current = Date.now() + 750;
+              setActiveSection(id);
+            }}
           >
             {label}
           </a>
@@ -971,19 +1087,23 @@ export default function Company({
         </div>
         <div className="hero-submetrics">
           <div>
-            <span>Open</span>
-            <strong>{fmtCompact(enrichedStock.open, "price")}</strong>
-          </div>
-          <div>
-            <span>Previous close</span>
-            <strong>{fmtCompact(enrichedStock.previousClose, "price")}</strong>
+            <span>Market cap</span>
+            <strong>{fmtCompact(enrichedStock.marketCap, "marketCap")}</strong>
           </div>
           <div>
             <span>Traded volume</span>
             <strong>{fmtCompact(enrichedStock.volume, "volume")}</strong>
           </div>
           <div>
-            <span>Valuation & returns</span>
+            <span>52W position</span>
+            <strong>
+              {pricePosition(enrichedStock.low52, enrichedStock.high52) != null
+                ? `${Math.round(pricePosition(enrichedStock.low52, enrichedStock.high52))}% of range`
+                : "—"}
+            </strong>
+          </div>
+          <div>
+            <span>Valuation &amp; returns</span>
             <strong>
               P/E {fmtCompact(enrichedStock.pe, "pe")} · ROE{" "}
               {fmtCompact(enrichedStock.roe, "roe")}
@@ -992,12 +1112,44 @@ export default function Company({
         </div>
       </section>
 
-      {/* Plain-English Fundamental Ratio Translators (Guided View) vs. Comparative Matrix (Pro View) */}
+      {/* Fundamental Summary & Ratio Breakdown */}
       <section id="stock-fundamentals" className="panel stock-fundamentals">
         <div className="stock-fundamentals-summary">
           <div className="sectionhead">
-            <h2>Fundamentals</h2>
-            <span className="stock-section-hint">Key company numbers</span>
+            <div>
+              <h2>Fundamentals</h2>
+              <span className="stock-section-hint">Key company numbers</span>
+            </div>
+            <div className="actions">
+              <span className="signal-pill">
+                {availableRatios} / {CORE_RATIO_KEYS.length} available
+              </span>
+              <button disabled={busy} onClick={() => setRetry((r) => r + 1)}>
+                {busy ? "Refreshing…" : "Refresh data"}
+              </button>
+              {onToggleMode && (
+                <div
+                  className="stock-view-switch"
+                  role="group"
+                  aria-label="Ratio view mode"
+                >
+                  <button
+                    className={mode === "guided" ? "active" : ""}
+                    aria-pressed={mode === "guided"}
+                    onClick={() => mode !== "guided" && onToggleMode("guided")}
+                  >
+                    Cards
+                  </button>
+                  <button
+                    className={mode === "pro" ? "active" : ""}
+                    aria-pressed={mode === "pro"}
+                    onClick={() => mode !== "pro" && onToggleMode("pro")}
+                  >
+                    Matrix
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
           <div className="stock-fundamental-grid">
             {[
@@ -1012,6 +1164,7 @@ export default function Company({
             ].map(([label, key]) => (
               <div
                 key={key}
+                className="stock-fundamental-tile"
                 title={
                   enrichedStock[key + "Source"]
                     ? metricDetails(enrichedStock, key)
@@ -1029,243 +1182,159 @@ export default function Company({
             ))}
           </div>
         </div>
-        <div className="sectionhead">
-          <div>
-            <p className="eyebrow">
-              Financial ratios explained ·{" "}
-              {mode === "guided"
-                ? "Metric definitions and source details"
-                : "ANALYST RATIO MATRIX"}
-            </p>
-            <h2>Valuation, Profitability, Leverage & Efficiency</h2>
-          </div>
-          <div className="actions">
-            <span className="signal-pill">
-              {availableRatios} / {CORE_RATIO_KEYS.length} ratios available
-            </span>
-            <button disabled={busy} onClick={() => setRetry((r) => r + 1)}>
-              {busy ? "Loading company data…" : "Refresh company data"}
-            </button>
-            {onToggleMode && (
-              <button
-                onClick={() =>
-                  onToggleMode(mode === "guided" ? "pro" : "guided")
-                }
-              >
-                Switch to{" "}
-                {mode === "guided"
-                  ? "Pro Analyst Matrix"
-                  : "Financial ratios explained"}
-              </button>
-            )}
-          </div>
-        </div>
 
-        {busy && <div className="skeleton" style={{ height: 120 }} />}
-        {error && (
-          <div className="notice error">
-            <span>{error}</span>
-            <button onClick={() => setRetry((r) => r + 1)}>Retry</button>
-          </div>
-        )}
-        {dataWarning && <p className="notice">{dataWarning}</p>}
-        {!busy && availableRatios < CORE_RATIO_KEYS.length && (
-          <p className="muted tiny">
-            Some ratios are not published for this instrument. Showing available
-            company data and statement calculations; coverage can be limited for
-            funds and recently listed stocks.
-          </p>
-        )}
-
-        <p className="muted tiny">{peReconciliation(enrichedStock)}</p>
-        {metricReview(enrichedStock, "eps") && (
-          <aside className="notice" role="note">
+        <div className="stock-fundamentals-detail">
+          <div className="sectionhead stock-detail-head">
             <div>
-              <strong>Reported EPS requires review.</strong>
-              <p>{metricReview(enrichedStock, "eps").reason}</p>
-              {metricReview(enrichedStock, "eps").evidenceUrl && (
-                <a
-                  href={metricReview(enrichedStock, "eps").evidenceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Company filing · notes 3 and 7
-                </a>
-              )}
+              <p className="eyebrow">
+                {mode === "guided"
+                  ? "Ratio breakdown & plain-English context"
+                  : "Analyst ratio matrix"}
+              </p>
+              <h3>Valuation, Profitability, Leverage &amp; Efficiency</h3>
             </div>
-          </aside>
-        )}
-        <p className="muted tiny">
-          Sector benchmarks are provider-reported. Population, sample size,
-          calculation method and observation date are not disclosed; they are
-          not independently reproducible peer statistics.
-        </p>
-        {mode === "guided" ? (
-          <div className="ratio-cards-grid">
-            {explainedRatios.map((item) => (
-              <div className="ratio-card" key={item.key} title={item.tooltip}>
-                <div>
+          </div>
+
+          {busy && (
+            <div className="stock-skeleton-grid" aria-label="Loading ratios">
+              {[0, 1, 2].map((i) => (
+                <div className="skeleton" key={i} />
+              ))}
+            </div>
+          )}
+          {error && (
+            <div className="notice error">
+              <span>{error}</span>
+              <button onClick={() => setRetry((r) => r + 1)}>Retry</button>
+            </div>
+          )}
+          {dataWarning && <p className="notice">{dataWarning}</p>}
+          {!busy && availableRatios < CORE_RATIO_KEYS.length && (
+            <p className="muted tiny stock-note-line">
+              Some ratios are not published for this instrument. Showing
+              available company data and statement calculations.
+            </p>
+          )}
+
+          {metricReview(enrichedStock, "eps") && (
+            <aside className="notice stock-review-notice" role="note">
+              <div>
+                <strong>Reported EPS requires review.</strong>
+                <p>{metricReview(enrichedStock, "eps").reason}</p>
+                {metricReview(enrichedStock, "eps").evidenceUrl && (
+                  <a
+                    href={metricReview(enrichedStock, "eps").evidenceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Company filing · notes 3 and 7
+                  </a>
+                )}
+              </div>
+            </aside>
+          )}
+
+          <p className="muted tiny stock-note-line">
+            {peReconciliation(enrichedStock)} Sector benchmarks are
+            provider-reported without disclosed population or observation date.
+          </p>
+
+          {mode === "guided" ? (
+            <div className="ratio-cards-grid stock-reveal" key="guided">
+              {explainedRatios.map((item) => (
+                <div className="ratio-card" key={item.key} title={item.tooltip}>
                   <div className="ratio-card-top">
-                    <span className="signal-pill">{item.category}</span>
+                    <span className="stock-category-tag">{item.category}</span>
                     <span className={`signal-pill ${item.status}`}>
                       {item.statusLabel}
                     </span>
                   </div>
-                  <h3 style={{ marginTop: 10 }}>{item.plainLabel}</h3>
-                  <div className="ratio-value">
-                    {item.value != null
-                      ? `${fmt(item.value)}${item.unit}`
-                      : "—"}
+                  <div className="ratio-head-row">
+                    <h3>{item.plainLabel}</h3>
+                    <div className="ratio-value">{formatRatioValue(item)}</div>
                   </div>
-                </div>
-                <p className="ratio-narrative">“{item.narrative}”</p>
-                <div className="ratio-meta">
-                  <details>
-                    <summary>Period, basis and retrieval details</summary>
-                    <p>{metricDetails(enrichedStock, item.key)}</p>
-                  </details>
+                  <p className="ratio-narrative">{item.narrative}</p>
                   {item.sectorComparison && (
-                    <span>
-                      <b>Benchmark:</b> {item.sectorComparison}
-                    </span>
+                    <p className="ratio-benchmark">{item.sectorComparison}</p>
                   )}
-                  <span>
-                    <b>Source:</b>{" "}
-                    {item.sourceUrl ? (
-                      <a href={item.sourceUrl} target="_blank" rel="noreferrer">
-                        {item.source}
-                      </a>
-                    ) : (
-                      item.source
-                    )}
-                  </span>
-                  <span>
-                    <b>Formula:</b> {item.formula}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="tablewrap">
-            <table className="density-compact">
-              <thead>
-                <tr>
-                  <th>Ratio & Plain-English Meaning</th>
-                  <th>Category</th>
-                  <th>Company Value</th>
-                  <th>Sector Benchmark</th>
-                  <th>Status</th>
-                  <th>Accounting Formula</th>
-                </tr>
-              </thead>
-              <tbody>
-                {explainedRatios.map((item) => (
-                  <tr key={item.key}>
-                    <td style={{ textAlign: "left" }}>
-                      <b>{item.technicalLabel}</b>
-                      <small className="muted" style={{ display: "block" }}>
-                        {item.plainLabel}
-                      </small>
-                    </td>
-                    <td style={{ textAlign: "left" }}>{item.category}</td>
-                    <td className="num-cell" title={`Source: ${item.source}`}>
-                      {item.value != null
-                        ? `${fmt(item.value)}${item.unit}`
-                        : "—"}
-                    </td>
-                    <td className="num-cell">
-                      {item.sectorMedian != null
-                        ? `${fmt(item.sectorMedian)}${item.unit}`
-                        : "—"}
-                    </td>
-                    <td style={{ textAlign: "left" }}>
-                      <span className={`signal-pill ${item.status}`}>
-                        {item.statusLabel}
+                  <details className="ratio-details">
+                    <summary>
+                      <span>Details, source &amp; formula</span>
+                      <ChevronIcon />
+                    </summary>
+                    <div className="ratio-meta">
+                      <p>{metricDetails(enrichedStock, item.key)}</p>
+                      <span>
+                        <b>Source:</b>{" "}
+                        {item.sourceUrl ? (
+                          <a
+                            href={item.sourceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {item.source}
+                          </a>
+                        ) : (
+                          item.source
+                        )}
                       </span>
-                    </td>
-                    <td style={{ textAlign: "left" }} className="muted tiny">
-                      {item.formula}
-                    </td>
+                      <span>
+                        <b>Formula:</b> {item.formula}
+                      </span>
+                    </div>
+                  </details>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="tablewrap stock-reveal" key="pro">
+              <table className="density-compact">
+                <thead>
+                  <tr>
+                    <th>Ratio &amp; Meaning</th>
+                    <th>Category</th>
+                    <th>Company</th>
+                    <th>Sector Benchmark</th>
+                    <th>Status</th>
+                    <th>Formula</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                </thead>
+                <tbody>
+                  {explainedRatios.map((item) => (
+                    <tr key={item.key}>
+                      <td style={{ textAlign: "left" }}>
+                        <b>{item.technicalLabel}</b>
+                        <small className="muted" style={{ display: "block" }}>
+                          {item.plainLabel}
+                        </small>
+                      </td>
+                      <td style={{ textAlign: "left" }}>{item.category}</td>
+                      <td className="num-cell" title={`Source: ${item.source}`}>
+                        {formatRatioValue(item)}
+                      </td>
+                      <td className="num-cell">
+                        {item.sectorMedian != null
+                          ? `${fmt(item.sectorMedian)}${item.unit}`
+                          : "—"}
+                      </td>
+                      <td style={{ textAlign: "left" }}>
+                        <span className={`signal-pill ${item.status}`}>
+                          {item.statusLabel}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: "left" }} className="muted tiny">
+                        {item.formula}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </section>
 
-      {peers.length <= 1 && (
-        <p>No companies with a matching recorded sector are available.</p>
-      )}
-      {/* Contextual Peer Comparison Strip */}
-      {peers.length > 1 && (
-        <section id="stock-peers" aria-label="Sector Peer Comparison">
-          <p className="eyebrow">Companies with the same recorded sector</p>
-          <p className="muted tiny">
-            Catalogue/imported sector: {stock.sector}. Up to four companies;
-            this is a sector grouping, not a verified industry classification.
-          </p>
-          <div className="peer-strip">
-            {peers.map((p) => {
-              const isCurrent = p.symbol === enrichedStock.symbol;
-              return (
-                <button
-                  key={p.symbol}
-                  className={`peer-card ${isCurrent ? "current" : ""}`}
-                  onClick={() => !isCurrent && onSelectCompany?.(p.symbol)}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      width: "100%",
-                    }}
-                  >
-                    <b>{p.symbol}</b>
-                    {p.change != null ? (
-                      <span
-                        className={`delta-pill ${p.change >= 0 ? "positive" : "negative"}`}
-                      >
-                        {fmtDelta(p.change)}
-                      </span>
-                    ) : (
-                      <span className="muted tiny">—</span>
-                    )}
-                  </div>
-                  <span
-                    className="muted tiny"
-                    style={{
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      maxWidth: "100%",
-                    }}
-                  >
-                    {p.name}
-                  </span>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      width: "100%",
-                      fontSize: 12,
-                      marginTop: 4,
-                    }}
-                  >
-                    <span>₹{fmt(p.price)}</span>
-                    <span className="muted">
-                      P/E {p.pe != null ? `${fmt(p.pe)}` : "—"}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Layer 1: Executive Verdict Card & Multi-Factor Health Scorecard */}
+      {/* Executive Verdict Card & Multi-Factor Health Scorecard */}
       <section
         id="stock-analysis"
         className="verdict-card"
@@ -1284,13 +1353,18 @@ export default function Company({
           <div className="verdict-score-box">
             <div>
               <span className="eyebrow" style={{ display: "block" }}>
-                VERDICT SCORE
+                Score
               </span>
               <span className="score-number">{verdict.composite ?? "—"}</span>
               <small className="muted"> / 100</small>
             </div>
             <span className={`signal-pill ${verdict.verdictTone}`}>
-              ● {verdict.verdictLabel}
+              <i
+                className={`dot ${verdict.composite == null ? "neutral" : verdict.verdictTone}`}
+                aria-hidden="true"
+                style={{ marginRight: 2 }}
+              />
+              {verdict.verdictLabel}
             </span>
           </div>
         </div>
@@ -1302,17 +1376,23 @@ export default function Company({
               <i
                 className={`dot ${verdict.composite == null ? "neutral" : "strong"}`}
                 aria-hidden="true"
-              />{" "}
+              />
               {verdict.primaryDriver}
             </strong>
           </div>
           <div className="pillar-box">
             <span>Primary Risk / Watch Flag</span>
-            <strong>🟠 {verdict.primaryRisk}</strong>
+            <strong>
+              <i className="dot warning" aria-hidden="true" />
+              {verdict.primaryRisk}
+            </strong>
           </div>
           <div className="pillar-box">
             <span>Input completeness</span>
-            <strong>🔵 {verdict.confidence}</strong>
+            <strong>
+              <i className="dot info" aria-hidden="true" />
+              {verdict.confidence}
+            </strong>
           </div>
         </div>
 
@@ -1339,7 +1419,7 @@ export default function Company({
             ))}
           </dl>
         )}
-        <p className="eyebrow">5-FACTOR WEIGHTED SCORE BREAKDOWN (0 – 100)</p>
+        <p className="eyebrow">5-factor weighted breakdown</p>
         <div className="factor-bars">
           {verdict.factors.map((f) => (
             <div className="factor-row" key={f.label}>
@@ -1357,62 +1437,82 @@ export default function Company({
           ))}
         </div>
 
-        <details>
-          <summary>Scoring methodology · {verdict.methodologyVersion}</summary>
-          <Methodology />
-        </details>
-        <details>
-          <summary>Input checklist and supporting findings</summary>
-          <p className="eyebrow">8-POINT DECISION SNAPSHOT CHECKLIST</p>
-          <div className="checklist-grid">
-            {verdict.checklist.map((item) => (
-              <div className="checklist-item" key={item.label}>
-                <span>
-                  <i className={`dot ${item.status}`} />
-                  {item.label}
-                </span>
-                <strong>{item.detail}</strong>
+        <div className="stock-inline-accordions">
+          <details className="stock-inline-accordion">
+            <summary>
+              <span>Scoring methodology · {verdict.methodologyVersion}</span>
+              <ChevronIcon />
+            </summary>
+            <div className="stock-inline-accordion-body">
+              <Methodology />
+            </div>
+          </details>
+          <details className="stock-inline-accordion">
+            <summary>
+              <span>Input checklist and supporting findings</span>
+              <ChevronIcon />
+            </summary>
+            <div className="stock-inline-accordion-body">
+              <p className="eyebrow">8-point decision snapshot checklist</p>
+              <div className="checklist-grid">
+                {verdict.checklist.map((item) => (
+                  <div className="checklist-item" key={item.label}>
+                    <span>
+                      <i className={`dot ${item.status}`} />
+                      {item.label}
+                    </span>
+                    <strong>{item.detail}</strong>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
 
-          <div className="pros-cons-grid">
-            <div className="pros-box">
-              <h4>✓ Plain-English Strengths (Pros)</h4>
-              <ul>
-                {verdict.pros.map((p, i) => (
-                  <li key={i}>{p}</li>
-                ))}
-              </ul>
+              <div className="pros-cons-grid">
+                <div className="pros-box">
+                  <h4>Key strengths</h4>
+                  <ul>
+                    {verdict.pros.length ? (
+                      verdict.pros.map((p, i) => <li key={i}>{p}</li>)
+                    ) : (
+                      <li>No clear quantitative strengths identified yet.</li>
+                    )}
+                  </ul>
+                </div>
+                <div className="cons-box">
+                  <h4>Watchouts &amp; risks</h4>
+                  <ul>
+                    {verdict.cons.length ? (
+                      verdict.cons.map((c, i) => <li key={i}>{c}</li>)
+                    ) : (
+                      <li>No major risk flags triggered from loaded inputs.</li>
+                    )}
+                  </ul>
+                </div>
+              </div>
             </div>
-            <div className="cons-box">
-              <h4>⚠ Watchouts & Risk Factors (Cons)</h4>
-              <ul>
-                {verdict.cons.map((c, i) => (
-                  <li key={i}>{c}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </details>
-        <p className="muted tiny" style={{ marginTop: 14, marginBottom: 0 }}>
-          Provenance: See each metric’s source, accounting basis and period
-          above. Checklist uses loaded ratios & statements (
-          {enrichedStock.ratioRetrievedAt || "loaded"}) and imported filings (
+          </details>
+        </div>
+
+        <p className="muted tiny stock-provenance-foot">
+          Checklist uses loaded ratios &amp; statements (
+          {formatAsOfTime(enrichedStock.ratioRetrievedAt) || "loaded"}) and
+          imported filings (
           {enrichedStock.source
             ? `${enrichedStock.source}, as of ${enrichedStock.asOf}`
             : "none"}
-          ). Checklist items are rule-generated for research orientation, not
-          investment advice.
+          ). Rule-generated for research orientation, not investment advice.
         </p>
       </section>
 
-      {/* Layer 2: On-Demand Expandable Financial Statement Accordions */}
-      <section id="stock-financials" aria-label="Financial statements">
+      {/* Expandable Financial Statement Accordions */}
+      <section
+        id="stock-financials"
+        className="stock-financials-section"
+        aria-label="Financial statements"
+      >
         <div className="sectionhead">
           <div>
             <p className="eyebrow">Financial statements</p>
-            <h2>Expandable Financial Statements</h2>
+            <h2>Statements &amp; Cash Flows</h2>
           </div>
           <div className="actions">
             <select
@@ -1420,19 +1520,25 @@ export default function Company({
               value={basis}
               onChange={(e) => setBasis(e.target.value)}
             >
-              <option value="consolidated">Consolidated Filings</option>
-              <option value="standalone">Standalone Filings</option>
+              <option value="consolidated">Consolidated</option>
+              <option value="standalone">Standalone</option>
             </select>
             <select
               aria-label="Reporting period"
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
             >
-              <option value="yearly">Annual Periods</option>
-              <option value="quarterly">Quarterly Periods</option>
+              <option value="yearly">Annual</option>
+              <option value="quarterly">Quarterly (P&amp;L)</option>
             </select>
           </div>
         </div>
+
+        {period === "quarterly" && (
+          <p className="muted tiny stock-note-line">
+            Balance Sheet and Cash Flow are reported on an annual basis.
+          </p>
+        )}
 
         <details
           className="statement-accordion"
@@ -1443,12 +1549,15 @@ export default function Company({
           }}
         >
           <summary>
-            <span>
-              1. Expand Profit & Loss Statement (Revenue, Operating Profit & Net
-              Earnings)
+            <span className="statement-title-group">
+              <strong>Profit &amp; Loss</strong>
+              <small>Revenue, operating profit &amp; net earnings</small>
             </span>
-            <span className="signal-pill">
-              {basis} · {period} ▾
+            <span className="statement-meta-group">
+              <span className="signal-pill">
+                {basis} · {period === "yearly" ? "Annual" : "Quarterly"}
+              </span>
+              <ChevronIcon />
             </span>
           </summary>
           <div className="statement-accordion-body">
@@ -1469,11 +1578,14 @@ export default function Company({
           }}
         >
           <summary>
-            <span>
-              2. Expand Balance Sheet (Assets, Shareholders’ Equity &
-              Borrowings)
+            <span className="statement-title-group">
+              <strong>Balance Sheet</strong>
+              <small>Assets, shareholders’ equity &amp; borrowings</small>
             </span>
-            <span className="signal-pill">{basis} · Annual ▾</span>
+            <span className="statement-meta-group">
+              <span className="signal-pill">{basis} · Annual</span>
+              <ChevronIcon />
+            </span>
           </summary>
           <div className="statement-accordion-body">
             <FinancialTable
@@ -1493,11 +1605,14 @@ export default function Company({
           }}
         >
           <summary>
-            <span>
-              3. Expand Cash Flow Statement (Operating, Investing & Financing
-              Cash Flows)
+            <span className="statement-title-group">
+              <strong>Cash Flow</strong>
+              <small>Operating, investing &amp; financing cash flows</small>
             </span>
-            <span className="signal-pill">{basis} · Annual ▾</span>
+            <span className="statement-meta-group">
+              <span className="signal-pill">{basis} · Annual</span>
+              <ChevronIcon />
+            </span>
           </summary>
           <div className="statement-accordion-body">
             <FinancialTable
@@ -1511,11 +1626,16 @@ export default function Company({
         {importedRows.length > 0 && (
           <details className="statement-accordion" open>
             <summary>
-              <span>
-                4. Imported Supplemental Financial Statements (
-                {enrichedStock.source} · {enrichedStock.basis})
+              <span className="statement-title-group">
+                <strong>Imported Supplemental Statements</strong>
+                <small>
+                  {enrichedStock.source} · {enrichedStock.basis}
+                </small>
               </span>
-              <span className="signal-pill strong">Imported History ▾</span>
+              <span className="statement-meta-group">
+                <span className="signal-pill strong">Imported History</span>
+                <ChevronIcon />
+              </span>
             </summary>
             <div className="statement-accordion-body">
               <FinancialTable rows={importedRows} />
@@ -1524,26 +1644,90 @@ export default function Company({
         )}
       </section>
 
+      {/* Contextual Peer Comparison Strip (matches nav bar order) */}
+      {peers.length > 1 ? (
+        <section
+          id="stock-peers"
+          className="panel stock-peers-panel"
+          aria-label="Sector Peer Comparison"
+        >
+          <div className="sectionhead">
+            <div>
+              <p className="eyebrow">Sector peers</p>
+              <h2>Same Recorded Sector ({stock.sector})</h2>
+            </div>
+            <span className="stock-section-hint">
+              Up to 4 companies · grouping only
+            </span>
+          </div>
+          <div className="peer-strip">
+            {peers.map((p) => {
+              const isCurrent = p.symbol === enrichedStock.symbol;
+              return (
+                <button
+                  key={p.symbol}
+                  className={`peer-card ${isCurrent ? "current" : ""}`}
+                  aria-current={isCurrent ? "true" : undefined}
+                  onClick={() => !isCurrent && onSelectCompany?.(p.symbol)}
+                >
+                  <div className="peer-card-head">
+                    <b>{p.symbol}</b>
+                    {isCurrent ? (
+                      <span className="peer-current-badge">Viewing</span>
+                    ) : p.change != null ? (
+                      <span
+                        className={`delta-pill ${p.change >= 0 ? "positive" : "negative"}`}
+                      >
+                        {fmtDelta(p.change)}
+                      </span>
+                    ) : (
+                      <span className="muted tiny">—</span>
+                    )}
+                  </div>
+                  <span className="peer-card-name">{p.name}</span>
+                  <div className="peer-card-foot">
+                    <strong>{fmtCompact(p.price, "price")}</strong>
+                    <span className="muted">
+                      P/E {p.pe != null ? fmtCompact(p.pe, "pe") : "—"}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <p className="muted tiny stock-note-line">
+          No companies with a matching recorded sector are available.
+        </p>
+      )}
+
       {/* Personal Conviction Notes */}
-      <section id="stock-notes" className="panel" style={{ marginTop: 18 }}>
+      <section id="stock-notes" className="panel stock-notes-panel">
         <div className="sectionhead">
           <div>
-            <p className="eyebrow">PERSONAL RESEARCH JOURNAL</p>
-            <h2>
-              Investment Thesis & Follow-Up Notes for {enrichedStock.symbol}
-            </h2>
+            <p className="eyebrow">Personal research journal</p>
+            <h2>Thesis &amp; Follow-Up Notes</h2>
+          </div>
+          <div className="actions">
+            {notes.length > 0 && (
+              <span className="stock-section-hint">
+                {notes.length.toLocaleString("en-IN")} chars
+              </span>
+            )}
+            <span className="signal-pill">Saved locally</span>
           </div>
         </div>
         <textarea
           aria-label="Company research notes"
-          placeholder="Document your investment thesis, valuation assumptions, management quality notes, or key risks to monitor…"
+          placeholder={`Document your investment thesis, valuation assumptions, or risks to monitor for ${enrichedStock.symbol}…`}
           value={notes}
           onChange={(e) => onNote(e.target.value)}
-          rows={5}
+          rows={4}
         />
-        <p className="muted tiny" style={{ marginBottom: 0 }}>
-          Saved automatically in local browser storage. Export a workspace
-          backup from Data & setup at any time.
+        <p className="muted tiny" style={{ marginBottom: 0, marginTop: 8 }}>
+          Stored automatically in browser storage. Export a workspace backup
+          from Data &amp; setup at any time.
         </p>
       </section>
     </div>
