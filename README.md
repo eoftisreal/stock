@@ -8,6 +8,12 @@ Open **Compare** and search by ticker or company name, or select up to four comp
 
 Signed figures show the difference from the baseline. For example, an ROE of 18% against 15% shows +3 percentage points (pp). The colors distinguish higher and lower values. **Differences only** hides rows without a measurable gap. Missing, unsuitable and flagged values do not produce a gap. Conflicting recorded reporting periods, bases, units or quote dates also suppress the difference. Undisclosed periods can still differ, so check **Show sources & dates** and expand **Raw source record** to inspect the original inputs.
 
+## Annual ratios
+
+Open **Ratios** on a company page. The table uses closing balances, a 365-day year and unrounded components for the cash conversion cycle. Expand the inputs to check the calculations or supply missing figures in ₹ crore. Saved inputs stay in the browser workspace and are included in its backup. They are scoped to the instrument, reporting basis and fiscal period.
+
+For Reliance Industries, `data/annual-filings.json` supplements missing items from the linked FY24 and FY26 filings for March 2023–2026. Each entry requires a matching total asset figure. These figures are maintained manually. No extra data service is called. An ≈ marks a cost of sales estimate using materials, purchases and inventory changes or an operating profit approximation for EBIT. Reported figures take priority.
+
 ## Deploy to Render
 
 One [Render Web Service](https://render.com/docs/web-services) serves the React build and the Express API at the same HTTPS address. The included [Blueprint](https://render.com/docs/blueprint-spec) uses the free plan and Node.js 24.

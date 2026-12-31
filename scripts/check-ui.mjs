@@ -138,7 +138,8 @@ app.get("/api/*", async (req, res) => {
   if (req.path.endsWith("/profile"))
     return res.json({ data: { company_profile: "Fixture company profile" } });
   if (req.path.endsWith("/income-statement")) {
-    const basis = req.query.basis === "standalone" ? "standalone" : "consolidated";
+    const basis =
+      req.query.basis === "standalone" ? "standalone" : "consolidated";
     return res.json({
       data: {
         type: basis,
@@ -171,7 +172,8 @@ app.get("/api/*", async (req, res) => {
     });
   }
   if (req.path.endsWith("/balance-sheet")) {
-    const basis = req.query.basis === "standalone" ? "standalone" : "consolidated";
+    const basis =
+      req.query.basis === "standalone" ? "standalone" : "consolidated";
     return res.json({
       data: {
         type: basis,
@@ -187,8 +189,8 @@ app.get("/api/*", async (req, res) => {
           {
             particular: "Inventories",
             history: [
-              { period: "2025", value: 610 },
-              { period: "2026", value: 671 },
+              { period: "2025", value: basis === "standalone" ? null : 610 },
+              { period: "2026", value: basis === "standalone" ? null : 671 },
             ],
           },
           {
@@ -488,9 +490,11 @@ try {
       "!document.querySelector('.stock-page').innerText.match(/Semantic Fundamental Layer|Narrative Translators|Layer [12]|Analyst ratio matrix|Valuation, Profitability, Leverage/i)",
     ),
   );
-  await waitFor("document.querySelectorAll('#stock-ratios .stock-ratios-table tbody tr').length === 6");
+  await waitFor(
+    "document.querySelectorAll('#stock-ratios [aria-label=\"Annual ratios\"] tbody tr').length === 6",
+  );
   const ratioLabels = await evaluate(
-    "[...document.querySelectorAll('#stock-ratios .stock-ratios-table tbody th')].map(th => th.textContent)",
+    "[...document.querySelectorAll('#stock-ratios [aria-label=\"Annual ratios\"] tbody th')].map(th => th.textContent)",
   );
   assert.deepEqual(ratioLabels, [
     "Debtor Days",
@@ -500,11 +504,43 @@ try {
     "Working Capital Days",
     "ROCE %",
   ]);
-  await evaluate("document.querySelector('#stock-ratios .stock-basis-link').click()");
+  await evaluate(
+    "document.querySelector('#stock-ratios .stock-basis-link').click()",
+  );
   await waitFor(
     "document.querySelector('#stock-ratios .stock-ratios-basis').textContent.includes('Standalone')",
   );
-  console.log("Multi-year Ratios table and Consolidated/Standalone switch passed");
+  console.log(
+    "Multi-year Ratios table and Consolidated/Standalone switch passed",
+  );
+  await waitFor(
+    "!!document.querySelector('.annual-inputs input[name=\"2026-03inventory\"]')",
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelectorAll('[data-metric=inventoryDays]').length",
+    ),
+    0,
+  );
+  await evaluate(`(()=>{
+    const panel=document.querySelector('.annual-inputs');
+    panel.open=true;
+    panel.querySelector('input[name="2026-03inventory"]').value="671";
+    panel.querySelector("form").requestSubmit();
+  })()`);
+  await waitFor(
+    "[...document.querySelectorAll('[data-metric=inventoryDays]')].at(-1)?.innerText==='61'",
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('[data-metric=inventoryDays]').innerText",
+    ),
+    "—",
+  );
+  await evaluate("document.querySelector('.annual-inputs').open=false");
+  console.log(
+    "Saved annual figures complete missing ratios in only the selected year",
+  );
   for (const id of [
     "stock-fundamentals",
     "stock-ratios",

@@ -1,5 +1,7 @@
 import { peReconciliation, metricReview } from "../shared/fundamentals.js";
 import Methodology from "./Methodology.jsx";
+import AnnualRatios from "./AnnualRatios.jsx";
+import annualFilings from "../data/annual-filings.json";
 import {
   commitChartSnapshot,
   candlesForContext,
@@ -145,6 +147,8 @@ export default function Company({
   onWatch,
   notes,
   onNote,
+  annualFigures,
+  onAnnualFigures,
   onRatios,
   onQuote,
 }) {
@@ -184,7 +188,11 @@ export default function Company({
   const statementContext = useRef(null);
   const statementRequests = useRef({});
   const lastChart = useRef(null);
-  const lastRenderedChart = useRef({ symbol: stock.symbol, chart: [], windowReturnPct: null });
+  const lastRenderedChart = useRef({
+    symbol: stock.symbol,
+    chart: [],
+    windowReturnPct: null,
+  });
   const infoRef = useRef(null);
   const manualScrollUntil = useRef(0);
 
@@ -575,13 +583,19 @@ export default function Company({
         ? annualIncomeState.data
         : null;
 
+  const figureKey = stock.key + ":" + basis;
+  const manual = annualFigures?.[figureKey];
+  const filings = annualFilings[stock.key];
   const historicalRatios = useMemo(
     () =>
       computeHistoricalRatios({
         incomePayload: annualIncomePayload,
         balancePayload,
+        selectedBasis: basis,
+        filings,
+        manual,
       }),
-    [annualIncomePayload, balancePayload],
+    [annualIncomePayload, balancePayload, basis, filings, manual],
   );
 
   const incomeRows = statementRows(
@@ -1187,60 +1201,18 @@ export default function Company({
             aria-label="Loading ratios"
           />
         ) : historicalRatios.hasAnyData ? (
-          <div className="tablewrap stock-ratios-wrap">
-            <table className="stock-ratios-table">
-              <thead>
-                <tr>
-                  <th aria-label="Ratio metric" />
-                  {historicalRatios.periods.map((p) => (
-                    <th key={p} className="num-cell">
-                      {p}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {historicalRatios.rows.map((row) => (
-                  <tr
-                    key={row.key}
-                    className={row.emphasis ? "is-emphasis" : undefined}
-                  >
-                    <th scope="row">{row.label}</th>
-                    {row.values.map((val, i) => (
-                      <td key={historicalRatios.periods[i]} className="num-cell">
-                        {val == null
-                          ? "—"
-                          : `${val.toLocaleString("en-IN")}${row.unit}`}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AnnualRatios
+            key={figureKey}
+            result={historicalRatios}
+            manual={manual ?? {}}
+            filings={filings}
+            onSave={(values) => onAnnualFigures(figureKey, values)}
+          />
         ) : (
           <div className="empty stock-ratios-empty">
-            No {basis} annual balance sheet and income line items are available
-            to compute Debtor Days, Inventory Days, Days Payable, Cash
-            Conversion Cycle, Working Capital Days, or ROCE %.
+            Matching annual statements are unavailable for this selection.
+            <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
           </div>
-        )}
-
-        {historicalRatios.hasAnyData && (
-          <p className="muted tiny stock-ratios-note">
-            Inventory &amp; Payable Days use{" "}
-            {historicalRatios.cogsBasis === "cogs"
-              ? "cost of goods sold"
-              : "revenue (COGS not reported separately)"}
-            . Working Capital Days uses{" "}
-            {historicalRatios.workingCapitalBasis === "non-cash"
-              ? "non-cash current assets minus current liabilities ex. short-term borrowings"
-              : "current assets minus current liabilities"}
-            .{" "}
-            {historicalRatios.missingInputs?.length
-              ? `Not reported in the loaded ${basis} balance sheet: ${historicalRatios.missingInputs.join(", ")}.`
-              : "Missing line items show —."}
-          </p>
         )}
       </section>
 

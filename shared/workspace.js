@@ -1,6 +1,31 @@
 import { FIELDS, compileQuery } from "./screen.js";
 import { validateFundamentals } from "./import.js";
 export function validateWorkspace(w, defaults = {}) {
+  if (w?.annualFigures !== undefined) {
+    const isObject = (x) => x && typeof x === "object" && !Array.isArray(x);
+    if (
+      !isObject(w.annualFigures) ||
+      !Object.entries(w.annualFigures).every(
+        ([key, years]) =>
+          /^NSE_EQ\|[A-Z0-9]{12}:(consolidated|standalone)$/.test(key) &&
+          isObject(years) &&
+          Object.entries(years).every(
+            ([period, values]) =>
+              /^\d{4}-(0[1-9]|1[012])$/.test(period) &&
+              isObject(values) &&
+              Object.entries(values).every(
+                ([field, value]) =>
+                  ["receivables", "inventory", "payables", "cogs"].includes(
+                    field,
+                  ) &&
+                  Number.isFinite(value) &&
+                  (field === "cogs" ? value > 0 : value >= 0),
+              ),
+          ),
+      )
+    )
+      throw Error("Invalid annual ratio inputs in backup.");
+  }
   const symbols = (v) =>
     Array.isArray(v) &&
     v.every((s) => typeof s === "string" && /^[A-Z0-9&_.-]{1,40}$/.test(s));

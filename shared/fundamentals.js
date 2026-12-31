@@ -362,14 +362,19 @@ export function deriveRatiosFromStatements({
 }
 
 // Compute multi-year efficiency and return ratios from aligned annual statements.
-// Missing line items always stay null so the UI never fabricates zeros or estimates.
+// Supplement only missing items in the same period, basis and units.
 export function computeHistoricalRatios({
   incomePayload,
   balancePayload,
+  filings,
+  manual = {},
+  selectedBasis,
 } = {}) {
   const annualBasis = (data) => {
     if (!data || (data.time_period && data.time_period !== "yearly"))
       return null;
+    if (data.units_in && data.units_in.toLowerCase() !== "crore") return null;
+    if (data.unit && data.unit !== "INR crore") return null;
     const basis = data.type ?? data.basis;
     return ["consolidated", "standalone"].includes(basis) ? basis : null;
   };
@@ -379,11 +384,17 @@ export function computeHistoricalRatios({
     incomeBasis && balanceBasis && incomeBasis === balanceBasis
       ? incomeBasis
       : incomeBasis || balanceBasis;
-  if (incomeBasis && balanceBasis && incomeBasis !== balanceBasis) {
+  if (
+    !incomeBasis ||
+    !balanceBasis ||
+    incomeBasis !== balanceBasis ||
+    (selectedBasis && basis !== selectedBasis)
+  ) {
     return {
       basis: null,
       periods: [],
       rows: [],
+      details: [],
       hasAnyData: false,
       cogsBasis: null,
       workingCapitalBasis: null,
@@ -428,7 +439,8 @@ export function computeHistoricalRatios({
     }
     const monYear = /^([a-z]{3,9})\s+'?(\d{2,4})$/i.exec(raw);
     if (monYear) {
-      const m = MONTHS[monYear[1].slice(0, 4).toLowerCase()] ??
+      const m =
+        MONTHS[monYear[1].slice(0, 4).toLowerCase()] ??
         MONTHS[monYear[1].slice(0, 3).toLowerCase()];
       if (m != null) {
         const y =
@@ -445,7 +457,8 @@ export function computeHistoricalRatios({
     }
     const dmy = /^(\d{1,2})[-/\s]([a-z]{3,9})[-/\s]'?(\d{2,4})$/i.exec(raw);
     if (dmy) {
-      const m = MONTHS[dmy[2].slice(0, 4).toLowerCase()] ??
+      const m =
+        MONTHS[dmy[2].slice(0, 4).toLowerCase()] ??
         MONTHS[dmy[2].slice(0, 3).toLowerCase()];
       if (m != null) {
         const y = dmy[3].length === 2 ? Number(`20${dmy[3]}`) : Number(dmy[3]);
@@ -458,7 +471,7 @@ export function computeHistoricalRatios({
   const toPeriodKey = (period) => {
     const d = parseDate(period);
     if (Number.isFinite(d)) return new Date(d).toISOString().slice(0, 7);
-    return String(period || "").trim();
+    return null;
   };
 
   const formatPeriod = (period) => {
@@ -516,7 +529,6 @@ export function computeHistoricalRatios({
     : [];
 
   const periodLabels = new Map();
-  const periodOrder = new Map();
   const indexRow = (row) => {
     const map = new Map();
     if (!row) return map;
@@ -524,8 +536,6 @@ export function computeHistoricalRatios({
       const key = toPeriodKey(h.period);
       if (!key) continue;
       if (!periodLabels.has(key)) periodLabels.set(key, formatPeriod(h.period));
-      const d = parseDate(h.period);
-      if (Number.isFinite(d) && !periodOrder.has(key)) periodOrder.set(key, d);
       if (h.value != null && Number.isFinite(h.value) && !map.has(key)) {
         map.set(key, h.value);
       }
@@ -534,15 +544,20 @@ export function computeHistoricalRatios({
   };
 
   const findRow = (rows, patterns, exclude = null) => {
+    const combined = new Map();
     for (const pattern of patterns) {
-      const match = rows.find((r) => {
+      const candidates = rows.filter((r) => {
         const text = normalizeLabel(r.label);
         if (exclude && exclude.test(text)) return false;
         return pattern.test(text);
       });
-      if (match) return indexRow(match);
+      for (const row of candidates) {
+        for (const [period, value] of indexRow(row)) {
+          if (!combined.has(period)) combined.set(period, value);
+        }
+      }
     }
-    return new Map();
+    return combined;
   };
 
   const sales = findRow(incomeRows, [
@@ -550,8 +565,14 @@ export function computeHistoricalRatios({
     /\brevenue from operations\b/i,
   ]);
   const ebitExplicit = findRow(incomeRows, [
-    /^(operating profit ebit|ebit|operating profit|operating income|profit before interest and tax(es)?|pbit)$/i,
+    /^(operating profit ebit|ebit|profit before interest and tax(es)?|pbit)$/i,
     /\bebit\b/i,
+  ]);
+  const operatingProfit = findRow(incomeRows, [
+    /^(operating profit|operating income)$/i,
+  ]);
+  const netIncome = findRow(incomeRows, [
+    /^(profit after tax|net profit|net income)$/i,
   ]);
   const pbt = findRow(incomeRows, [
     /^(profit before tax(es)?|pbt|earnings before tax(es)?)$/i,
@@ -569,9 +590,7 @@ export function computeHistoricalRatios({
   const purchases = findRow(incomeRows, [
     /^(purchases? of stock in trade|traded goods purchased|purchases? of traded goods)$/i,
   ]);
-  const inventoryChange = findRow(incomeRows, [
-    /^changes? in inventories/i,
-  ]);
+  const inventoryChange = findRow(incomeRows, [/^changes? in inventories/i]);
 
   const receivables = findRow(
     balanceRows,
@@ -608,16 +627,7 @@ export function computeHistoricalRatios({
   const currentLiabilities = findRow(balanceRows, [
     /^(total current liabilit(y|ies)|current liabilit(y|ies))$/i,
   ]);
-  const cash = findRow(balanceRows, [
-    /^(cash and cash equivalents?|cash & cash equivalents?|cash and bank balances?|cash & equivalents?)$/i,
-    /\bcash (and|&) cash equivalents?\b/i,
-  ]);
-  const shortTermDebt = findRow(balanceRows, [
-    /^(short term borrowings?|current borrowings?|short term debt)$/i,
-  ]);
-  const totalAssets = findRow(balanceRows, [
-    /^(total assets?|total asset)$/i,
-  ]);
+  const totalAssets = findRow(balanceRows, [/^(total assets?|total asset)$/i]);
   const debt = findRow(balanceRows, [
     /^(total )?(debt|borrowings?)$/i,
     /^total borrowings?$/i,
@@ -626,104 +636,111 @@ export function computeHistoricalRatios({
     /^(shareholders[’']? equity|total equity|net worth|total shareholders[’']? funds?)$/i,
   ]);
 
-  const missingInputs = [];
-  if (balanceRows.length) {
-    if (!receivables.size) missingInputs.push("Trade Receivables");
-    if (!inventories.size) missingInputs.push("Inventories");
-    if (!payables.size) missingInputs.push("Trade Payables");
-  }
-
-  const allKeys = [...periodLabels.keys()].sort((a, b) => {
-    const da = periodOrder.get(a);
-    const db = periodOrder.get(b);
-    if (Number.isFinite(da) && Number.isFinite(db)) return da - db;
-    return a.localeCompare(b);
-  });
-
-  const getCogs = (k) => {
-    if (cogsExplicit.has(k) && cogsExplicit.get(k) > 0)
-      return { value: cogsExplicit.get(k), basis: "cogs" };
-    if (rawMaterials.has(k) || purchases.has(k)) {
-      const sum =
-        (rawMaterials.get(k) || 0) +
-        (purchases.get(k) || 0) +
-        (inventoryChange.get(k) || 0);
-      if (sum > 0) return { value: sum, basis: "cogs" };
-    }
-    if (sales.has(k) && sales.get(k) > 0)
-      return { value: sales.get(k), basis: "sales" };
-    return null;
-  };
-
-  const getEbit = (k) => {
-    if (ebitExplicit.has(k)) return ebitExplicit.get(k);
-    if (pbt.has(k) && financeCosts.has(k)) return pbt.get(k) + financeCosts.get(k);
-    return null;
-  };
-
-  const getCapitalEmployed = (k) => {
-    if (equity.has(k) && debt.has(k)) {
-      const ce = equity.get(k) + debt.get(k);
-      if (ce > 0) return ce;
-    }
-    if (totalAssets.has(k) && currentLiabilities.has(k)) {
-      const ce = totalAssets.get(k) - currentLiabilities.get(k);
-      if (ce > 0) return ce;
-    }
-    return null;
-  };
-
-  let usedCogsBasis = null;
-  let usedWcBasis = null;
-
-  const debtorValues = [];
-  const inventoryValues = [];
-  const payableValues = [];
-  const cccValues = [];
-  const wcValues = [];
-  const roceValues = [];
-
+  const allKeys = [...periodLabels.keys()].sort();
+  const missingInputs = new Set();
+  const details = [];
+  const debtorValues = [],
+    inventoryValues = [],
+    payableValues = [],
+    cccValues = [],
+    wcValues = [],
+    roceValues = [],
+    liquidity = [],
+    margins = [];
+  const asDays = (value, denominator) =>
+    value >= 0 && value != null && denominator > 0
+      ? (value * 365) / denominator
+      : null;
+  const round = (n) => (n == null ? null : Math.round(n));
   for (const k of allKeys) {
+    const candidate = filings?.[basis]?.[k];
+    // A different asset total can indicate a restatement or an entity mismatch.
+    const filing =
+      candidate && totalAssets.get(k) === candidate.assets ? candidate : null;
+    const supplied = manual[k] || {};
+    const locked = {};
+    const sources = {};
+    const input = (name, map) => {
+      const value = map.get(k) ?? filing?.[name];
+      locked[name] = value != null;
+      const entry = supplied[name];
+      if (map.has(k)) sources[name] = "Statement";
+      else if (value != null) sources[name] = "Annual filing";
+      else if (Number.isFinite(entry) && entry >= 0)
+        sources[name] = "Your entry";
+      return value ?? (sources[name] ? entry : null);
+    };
     const rev = sales.get(k);
-    const recv = receivables.get(k);
-    const inv = inventories.get(k);
-    const pay = payables.get(k);
-    const cogs = getCogs(k);
-    if (cogs && (!usedCogsBasis || cogs.basis === "cogs")) {
-      usedCogsBasis = cogs.basis;
+    const recv = input("receivables", receivables);
+    const inv = input("inventory", inventories);
+    const pay = input("payables", payables);
+    let cost = input("cogs", cogsExplicit);
+    let costBasis = cost > 0 ? "cogs" : null;
+    const costParts = [
+      rawMaterials.get(k) ?? filing?.materials,
+      purchases.get(k) ?? filing?.purchases,
+      inventoryChange.get(k) ?? filing?.inventoryChange,
+    ];
+    if (cost == null && costParts.every(Number.isFinite)) {
+      cost = costParts.reduce((a, b) => a + b, 0);
+      if (cost > 0) costBasis = "materials";
     }
+    const debtor = asDays(recv, rev),
+      inventory = asDays(inv, cost),
+      payable = asDays(pay, cost);
+    const cycle = [debtor, inventory, payable].every(Number.isFinite)
+      ? debtor + inventory - payable
+      : null;
+    const ca = currentAssets.get(k),
+      cl = currentLiabilities.get(k);
+    const wc =
+      rev > 0 && ca != null && cl != null ? ((ca - cl) * 365) / rev : null;
 
-    const debtorDays =
-      rev > 0 && recv != null ? Math.round((recv / rev) * 365) : null;
-    const inventoryDays =
-      cogs && inv != null ? Math.round((inv / cogs.value) * 365) : null;
-    const daysPayable =
-      cogs && pay != null ? Math.round((pay / cogs.value) * 365) : null;
-    const ccc =
-      debtorDays != null && inventoryDays != null && daysPayable != null
-        ? debtorDays + inventoryDays - daysPayable
-        : null;
+    const finance = financeCosts.get(k) ?? filing?.financeCosts;
+    const hasPbt = pbt.has(k) && finance != null;
+    const ebit =
+      ebitExplicit.get(k) ??
+      (hasPbt ? pbt.get(k) + finance : operatingProfit.get(k));
+    const ce =
+      equity.has(k) && debt.has(k)
+        ? equity.get(k) + debt.get(k)
+        : totalAssets.has(k) && cl != null
+          ? totalAssets.get(k) - cl
+          : null;
+    const roce = ebit != null && ce > 0 ? (ebit * 100) / ce : null;
 
-    let wcDays = null;
-    if (rev > 0 && currentAssets.has(k) && currentLiabilities.has(k)) {
-      const hasCashOrStDebt = cash.has(k) || shortTermDebt.has(k);
-      const ca = currentAssets.get(k) - (cash.get(k) || 0);
-      const cl = currentLiabilities.get(k) - (shortTermDebt.get(k) || 0);
-      wcDays = Math.round(((ca - cl) / rev) * 365);
-      usedWcBasis = hasCashOrStDebt ? "non-cash" : "standard";
-    }
-
-    const ebit = getEbit(k);
-    const ce = getCapitalEmployed(k);
-    const roce =
-      ebit != null && ce != null ? Math.round((ebit / ce) * 100) : null;
-
-    debtorValues.push(debtorDays);
-    inventoryValues.push(inventoryDays);
-    payableValues.push(daysPayable);
-    cccValues.push(ccc);
-    wcValues.push(wcDays);
-    roceValues.push(roce);
+    debtorValues.push(round(debtor));
+    inventoryValues.push(round(inventory));
+    payableValues.push(round(payable));
+    cccValues.push(round(cycle));
+    wcValues.push(round(wc));
+    roceValues.push(round(roce));
+    liquidity.push(ca != null && cl > 0 ? Number((ca / cl).toFixed(2)) : null);
+    margins.push(
+      rev > 0 && netIncome.has(k)
+        ? Number(((netIncome.get(k) * 100) / rev).toFixed(1))
+        : null,
+    );
+    details.push({
+      key: k,
+      rev,
+      receivables: recv,
+      inventory: inv,
+      payables: pay,
+      cogs: cost,
+      costBasis,
+      materials: costParts[0],
+      purchases: costParts[1],
+      inventoryChange: costParts[2],
+      ebit,
+      ce,
+      ca,
+      cl,
+      operatingProxy: !ebitExplicit.has(k) && !hasPbt && ebit != null,
+      locked,
+      sources,
+      source: filing?.source,
+    });
   }
 
   const rows = [
@@ -762,10 +779,40 @@ export function computeHistoricalRatios({
     },
   ];
 
+  if (
+    details.some(
+      (d) => !d.locked.receivables || !d.locked.inventory || !d.locked.payables,
+    )
+  ) {
+    if (liquidity.some((v) => v != null))
+      rows.push({
+        key: "currentRatio",
+        label: "Current Ratio",
+        unit: "×",
+        values: liquidity,
+      });
+    if (margins.some((v) => v != null))
+      rows.push({
+        key: "netMargin",
+        label: "Net Profit Margin",
+        unit: "%",
+        values: margins,
+      });
+  }
   const activeIndices = allKeys
     .map((_, i) => i)
-    .filter((i) => rows.some((row) => row.values[i] != null));
+    .filter(
+      (i) =>
+        rows.some((row) => row.values[i] != null) || sales.get(allKeys[i]) > 0,
+    );
   const periods = activeIndices.map((i) => periodLabels.get(allKeys[i]));
+  const visibleDetails = activeIndices.map((i) => details[i]);
+  for (const d of visibleDetails) {
+    if (d.receivables == null) missingInputs.add("Trade Receivables");
+    if (d.inventory == null) missingInputs.add("Inventories");
+    if (d.payables == null) missingInputs.add("Trade Payables");
+    if (!d.costBasis && !d.locked.cogs) missingInputs.add("Cost of Goods Sold");
+  }
   const filteredRows = rows.map((row) => ({
     ...row,
     values: activeIndices.map((i) => row.values[i]),
@@ -776,9 +823,14 @@ export function computeHistoricalRatios({
     periods,
     rows: filteredRows,
     hasAnyData: activeIndices.length > 0,
-    cogsBasis: usedCogsBasis,
-    workingCapitalBasis: usedWcBasis,
-    missingInputs,
+    details: visibleDetails,
+    cogsBasis: visibleDetails.some((d) => d.costBasis === "materials")
+      ? "materials"
+      : visibleDetails.some((d) => d.costBasis === "cogs")
+        ? "cogs"
+        : null,
+    workingCapitalBasis: "standard",
+    missingInputs: [...missingInputs],
   };
 }
 

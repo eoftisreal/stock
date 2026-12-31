@@ -678,5 +678,9 @@ test("computeHistoricalRatios computes Screener-style efficiency and ROCE rows",
   assert.deepEqual(nestedByKey.debtorDays, [19, 19]);
   assert.deepEqual(nestedByKey.inventoryDays, [null, null]);
   assert.deepEqual(nestedByKey.rocePct, [8, 16]);
-  assert.deepEqual(marNested.missingInputs, ["Inventories", "Trade Payables"]);
+  assert.deepEqual(marNested.missingInputs, [
+    "Inventories",
+    "Trade Payables",
+    "Cost of Goods Sold",
+  ]);
 });

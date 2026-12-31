@@ -1,0 +1,20 @@
+{
+  "NSE_EQ|INE002A01018": {
+    "sources": {
+      "FY24": "https://www.ril.com/sites/default/files/2024-04/22042024-Media-Release-RIL-Q4-FY202324-Financial-and-Operational-Performance_0.pdf",
+      "FY26": "https://www.ril.com/sites/default/files/2026-04/24042026_Media_Release_RIL_Q4_FY2025-26_Financial_and_Operational_Performance.pdf"
+    },
+    "consolidated": {
+      "2023-03": { "source": "FY24", "assets": 1607431, "receivables": 28448, "inventory": 140008, "payables": 147172, "materials": 450241, "purchases": 168505, "inventoryChange": -30263, "financeCosts": 19571 },
+      "2024-03": { "source": "FY24", "assets": 1755986, "receivables": 31628, "inventory": 152770, "payables": 178377, "materials": 400345, "purchases": 189881, "inventoryChange": -4883, "financeCosts": 23118 },
+      "2025-03": { "source": "FY26", "assets": 1950121, "receivables": 42121, "inventory": 146062, "payables": 186789, "materials": 422127, "purchases": 222686, "inventoryChange": -15124, "financeCosts": 24269 },
+      "2026-03": { "source": "FY26", "assets": 2178140, "receivables": 58491, "inventory": 166941, "payables": 158842, "materials": 443101, "purchases": 255829, "inventoryChange": -10267, "financeCosts": 27061 }
+    },
+    "standalone": {
+      "2023-03": { "source": "FY24", "assets": 922660, "receivables": 24143, "inventory": 84756, "payables": 119811, "materials": 399644, "purchases": 9974, "inventoryChange": -5862, "financeCosts": 12633 },
+      "2024-03": { "source": "FY24", "assets": 959643, "receivables": 14740, "inventory": 85100, "payables": 129859, "materials": 376418, "purchases": 13453, "inventoryChange": 2700, "financeCosts": 13430 },
+      "2025-03": { "source": "FY26", "assets": 1022401, "receivables": 15591, "inventory": 89216, "payables": 122379, "materials": 384021, "purchases": 15864, "inventoryChange": -10679, "financeCosts": 10054 },
+      "2026-03": { "source": "FY26", "assets": 1165809, "receivables": 16641, "inventory": 104925, "payables": 147415, "materials": 370973, "purchases": 16065, "inventoryChange": -6750, "financeCosts": 6904 }
+    }
+  }
+}

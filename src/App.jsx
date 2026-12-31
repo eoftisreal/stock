@@ -1829,6 +1829,10 @@ export default function App() {
               onCompare={() => compare(stock.symbol)}
               backLabel={tab === "Compare" ? "Compare" : "Stocks"}
               notes={workspace.notes[stock.symbol] || ""}
+              annualFigures={workspace.annualFigures}
+              onAnnualFigures={(key, values) =>
+                update("annualFigures", (old) => ({ ...old, [key]: values }))
+              }
               onNote={(v) =>
                 update("notes", (n) => ({ ...n, [stock.symbol]: v }))
               }

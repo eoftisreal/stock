@@ -2572,7 +2572,55 @@ footer {
 .stock-ratios-note {
   margin: 12px 0 0;
   line-height: 1.55;
+  font-size: 13px;
   overflow-wrap: anywhere;
+}
+.annual-inputs {
+  font-size: 13px;
+  margin-top: 12px;
+}
+.annual-inputs summary {
+  font-weight: 600;
+  cursor: pointer;
+  width: fit-content;
+  color: var(--brand-blue);
+  padding-block: 6px;
+}
+.annual-inputs a {
+  color: var(--brand-blue);
+  margin-left: 10px;
+}
+.annual-inputs input {
+  text-align: right;
+  width: 118px;
+  padding: 7px;
+  background: var(--panel-bg);
+  color: var(--text-primary);
+}
+.annual-inputs li {
+  margin-block: 5px;
+}
+.annual-save {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.stock-ratios-table thead th:not(:first-child) {
+  text-align: right;
+}
+.stock-ratios-table thead th:first-child {
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .stock-ratios-section .stock-ratios-table th:first-child {
+    min-width: 134px;
+    max-width: 134px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 8px 10px;
+  }
 }
 .stock-ratios-basis {
   margin: 4px 0 0;
