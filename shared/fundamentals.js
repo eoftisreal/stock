@@ -387,24 +387,70 @@ export function computeHistoricalRatios({
       hasAnyData: false,
       cogsBasis: null,
       workingCapitalBasis: null,
+      missingInputs: [],
     };
   }
 
   const normalizeLabel = (label) =>
     String(label || "")
       .replaceAll("_", " ")
+      .replace(/[()[\],:/-]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
 
+  const MONTHS = {
+    jan: 0,
+    feb: 1,
+    mar: 2,
+    apr: 3,
+    may: 4,
+    jun: 5,
+    jul: 6,
+    aug: 7,
+    sep: 8,
+    sept: 8,
+    oct: 9,
+    nov: 10,
+    dec: 11,
+  };
+
+  // Always parse reporting periods in UTC so "Mar 2023" never shifts to "Feb 2023" in IST/positive offsets.
   const parseDate = (period) => {
     const raw = String(period || "").trim();
-    if (/^\d{4}$/.test(raw)) return Date.parse(`${raw}-03-31`);
-    const parsed = Date.parse(raw);
-    if (Number.isFinite(parsed)) return parsed;
-    const m = /^(?:mar|march|fy)\s*(\d{2,4})$/i.exec(raw);
-    if (m) {
-      const year = m[1].length === 2 ? `20${m[1]}` : m[1];
-      return Date.parse(`${year}-03-31`);
+    if (/^\d{4}$/.test(raw)) return Date.UTC(Number(raw), 2, 31);
+    const iso = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/.exec(raw);
+    if (iso) {
+      return Date.UTC(
+        Number(iso[1]),
+        Number(iso[2]) - 1,
+        iso[3] ? Number(iso[3]) : 1,
+      );
+    }
+    const monYear = /^([a-z]{3,9})\s+'?(\d{2,4})$/i.exec(raw);
+    if (monYear) {
+      const m = MONTHS[monYear[1].slice(0, 4).toLowerCase()] ??
+        MONTHS[monYear[1].slice(0, 3).toLowerCase()];
+      if (m != null) {
+        const y =
+          monYear[2].length === 2
+            ? Number(`20${monYear[2]}`)
+            : Number(monYear[2]);
+        return Date.UTC(y, m, 1);
+      }
+    }
+    const fy = /^fy\s*'?(?:\d{2,4}\s*[-–/]\s*)?(\d{2,4})$/i.exec(raw);
+    if (fy) {
+      const y = fy[1].length === 2 ? Number(`20${fy[1]}`) : Number(fy[1]);
+      return Date.UTC(y, 2, 31);
+    }
+    const dmy = /^(\d{1,2})[-/\s]([a-z]{3,9})[-/\s]'?(\d{2,4})$/i.exec(raw);
+    if (dmy) {
+      const m = MONTHS[dmy[2].slice(0, 4).toLowerCase()] ??
+        MONTHS[dmy[2].slice(0, 3).toLowerCase()];
+      if (m != null) {
+        const y = dmy[3].length === 2 ? Number(`20${dmy[3]}`) : Number(dmy[3]);
+        return Date.UTC(y, m, Number(dmy[1]));
+      }
     }
     return NaN;
   };
@@ -420,7 +466,7 @@ export function computeHistoricalRatios({
     if (/^\d{4}$/.test(raw)) return `Mar ${raw}`;
     const d = parseDate(raw);
     if (Number.isFinite(d)) {
-      return new Date(d).toLocaleString("en-IN", {
+      return new Date(d).toLocaleString("en-US", {
         timeZone: "UTC",
         month: "short",
         year: "numeric",
@@ -429,14 +475,44 @@ export function computeHistoricalRatios({
     return raw;
   };
 
+  const flattenStatement = (list, out = []) => {
+    if (!Array.isArray(list)) return out;
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      if (Array.isArray(item.history)) {
+        out.push({
+          label: item.particular || item.category || item.name || "Metric",
+          history: item.history.map((h) => ({
+            period: String(h.period),
+            value: ratioNumber(h.value),
+          })),
+        });
+      }
+      for (const nestedKey of [
+        "children",
+        "sub_items",
+        "subItems",
+        "items",
+        "breakdown",
+        "details",
+        "rows",
+      ]) {
+        if (Array.isArray(item[nestedKey])) {
+          flattenStatement(item[nestedKey], out);
+        }
+      }
+    }
+    return out;
+  };
+
   const incomeRows = incomeBasis
     ? [
-        ...statementRows(incomePayload, "full_statement"),
-        ...statementRows(incomePayload, "income_statement"),
+        ...flattenStatement(incomePayload?.full_statement),
+        ...flattenStatement(incomePayload?.income_statement),
       ]
     : [];
   const balanceRows = balanceBasis
-    ? statementRows(balancePayload, "full_statement")
+    ? flattenStatement(balancePayload?.full_statement)
     : [];
 
   const periodLabels = new Map();
@@ -457,9 +533,13 @@ export function computeHistoricalRatios({
     return map;
   };
 
-  const findRow = (rows, patterns) => {
+  const findRow = (rows, patterns, exclude = null) => {
     for (const pattern of patterns) {
-      const match = rows.find((r) => pattern.test(normalizeLabel(r.label)));
+      const match = rows.find((r) => {
+        const text = normalizeLabel(r.label);
+        if (exclude && exclude.test(text)) return false;
+        return pattern.test(text);
+      });
       if (match) return indexRow(match);
     }
     return new Map();
@@ -467,36 +547,61 @@ export function computeHistoricalRatios({
 
   const sales = findRow(incomeRows, [
     /^(revenue from operations|net sales|sales|total revenue from operations|revenue)$/i,
+    /\brevenue from operations\b/i,
   ]);
   const ebitExplicit = findRow(incomeRows, [
     /^(operating profit ebit|ebit|operating profit|operating income|profit before interest and tax(es)?|pbit)$/i,
+    /\bebit\b/i,
   ]);
   const pbt = findRow(incomeRows, [
     /^(profit before tax(es)?|pbt|earnings before tax(es)?)$/i,
   ]);
   const financeCosts = findRow(incomeRows, [
-    /^(finance costs?|interest( expense| paid)?|borrowing costs?)$/i,
+    /^(finance costs?|interest expense|interest paid|borrowing costs?|interest)$/i,
   ]);
   const cogsExplicit = findRow(incomeRows, [
     /^(cost of goods sold|cogs|cost of sales|cost of revenue|total cost of goods sold)$/i,
   ]);
   const rawMaterials = findRow(incomeRows, [
-    /^(cost of materials? consumed|raw materials?( cost| consumed)?)$/i,
+    /^(cost of materials? consumed|raw materials? cost|raw materials? consumed|raw materials?)$/i,
+    /\bcost of materials? consumed\b/i,
   ]);
   const purchases = findRow(incomeRows, [
-    /^(purchases? of stock[- ]in[- ]trade|traded goods purchased)$/i,
+    /^(purchases? of stock in trade|traded goods purchased|purchases? of traded goods)$/i,
   ]);
   const inventoryChange = findRow(incomeRows, [
-    /^(changes? in inventories.*|change in inventor(y|ies))$/i,
+    /^changes? in inventories/i,
   ]);
 
-  const receivables = findRow(balanceRows, [
-    /^(trade receivables?|accounts? receivables?|sundry debtors?|debtors?|receivables?)$/i,
-  ]);
-  const inventories = findRow(balanceRows, [/^(inventor(y|ies))$/i]);
-  const payables = findRow(balanceRows, [
-    /^(trade payables?|accounts? payables?|sundry creditors?|creditors?|payables?)$/i,
-  ]);
+  const receivables = findRow(
+    balanceRows,
+    [
+      /^(trade receivables?|accounts? receivables?|sundry debtors?|debtors?|receivables?)$/i,
+      /^(total )?(trade|accounts?) receivables?( net| current)?$/i,
+      /\b(trade|accounts?) receivables?\b/i,
+      /\bsundry debtors?\b/i,
+    ],
+    /\b(other|non current|long term|deferred|tax|loan|advance|impairment|allowance|provision)\b/i,
+  );
+  const inventories = findRow(
+    balanceRows,
+    [
+      /^(inventor(y|ies)|total inventor(y|ies)|inventor(y|ies) net)$/i,
+      /\binventor(y|ies)\b/i,
+      /\bstock in trade\b/i,
+    ],
+    /\b(change|changes|increase|decrease|opening|closing|write|provision)\b/i,
+  );
+  const payables = findRow(
+    balanceRows,
+    [
+      /^(trade payables?|accounts? payables?|sundry creditors?|creditors?|payables?)$/i,
+      /^(total )?(trade|accounts?) payables?( net| current)?$/i,
+      /\b(trade|accounts?) payables?\b/i,
+      /\bsundry creditors?\b/i,
+    ],
+    /\b(other|non current|long term|deferred|tax|lease|provision|micro|msme)\b/i,
+  );
   const currentAssets = findRow(balanceRows, [
     /^(total current assets?|current assets?)$/i,
   ]);
@@ -505,17 +610,28 @@ export function computeHistoricalRatios({
   ]);
   const cash = findRow(balanceRows, [
     /^(cash and cash equivalents?|cash & cash equivalents?|cash and bank balances?|cash & equivalents?)$/i,
+    /\bcash (and|&) cash equivalents?\b/i,
   ]);
   const shortTermDebt = findRow(balanceRows, [
-    /^(short[- ]term borrowings?|current borrowings?|short[- ]term debt)$/i,
+    /^(short term borrowings?|current borrowings?|short term debt)$/i,
   ]);
   const totalAssets = findRow(balanceRows, [
     /^(total assets?|total asset)$/i,
   ]);
-  const debt = findRow(balanceRows, [/^(total )?(debt|borrowings?)$/i]);
+  const debt = findRow(balanceRows, [
+    /^(total )?(debt|borrowings?)$/i,
+    /^total borrowings?$/i,
+  ]);
   const equity = findRow(balanceRows, [
     /^(shareholders[’']? equity|total equity|net worth|total shareholders[’']? funds?)$/i,
   ]);
+
+  const missingInputs = [];
+  if (balanceRows.length) {
+    if (!receivables.size) missingInputs.push("Trade Receivables");
+    if (!inventories.size) missingInputs.push("Inventories");
+    if (!payables.size) missingInputs.push("Trade Payables");
+  }
 
   const allKeys = [...periodLabels.keys()].sort((a, b) => {
     const da = periodOrder.get(a);
@@ -662,6 +778,7 @@ export function computeHistoricalRatios({
     hasAnyData: activeIndices.length > 0,
     cogsBasis: usedCogsBasis,
     workingCapitalBasis: usedWcBasis,
+    missingInputs,
   };
 }
 

@@ -604,4 +604,79 @@ test("computeHistoricalRatios computes Screener-style efficiency and ROCE rows",
     balancePayload: { type: "standalone", full_statement: [] },
   });
   assert.equal(mismatched.hasAnyData, false);
+
+  // Month-year labels like "Mar 2023" must stay Mar (never shift to Feb in IST),
+  // nested statement rows must flatten, and missing balance-sheet lines must be reported.
+  const marNested = computeHistoricalRatios({
+    incomePayload: {
+      type: "consolidated",
+      time_period: "yearly",
+      full_statement: [
+        {
+          particular: "Revenue from Operations",
+          history: [
+            { period: "Mar 2023", value: 3650 },
+            { period: "Mar 2024", value: 7300 },
+          ],
+        },
+        {
+          particular: "Operating Profit (EBIT)",
+          history: [
+            { period: "Mar 2023", value: 400 },
+            { period: "Mar 2024", value: 800 },
+          ],
+        },
+      ],
+    },
+    balancePayload: {
+      type: "consolidated",
+      full_statement: [
+        {
+          particular: "Current Assets",
+          history: [
+            { period: "Mar 2023", value: 1200 },
+            { period: "Mar 2024", value: 1500 },
+          ],
+          children: [
+            {
+              particular: "Trade Receivables - Current",
+              history: [
+                { period: "Mar 2023", value: 190 },
+                { period: "Mar 2024", value: 380 },
+              ],
+            },
+          ],
+        },
+        {
+          particular: "Current Liabilities",
+          history: [
+            { period: "Mar 2023", value: 1000 },
+            { period: "Mar 2024", value: 1200 },
+          ],
+        },
+        {
+          particular: "Total Equity",
+          history: [
+            { period: "Mar 2023", value: 3000 },
+            { period: "Mar 2024", value: 4000 },
+          ],
+        },
+        {
+          particular: "Total Borrowings",
+          history: [
+            { period: "Mar 2023", value: 2000 },
+            { period: "Mar 2024", value: 1000 },
+          ],
+        },
+      ],
+    },
+  });
+  assert.deepEqual(marNested.periods, ["Mar 2023", "Mar 2024"]);
+  const nestedByKey = Object.fromEntries(
+    marNested.rows.map((r) => [r.key, r.values]),
+  );
+  assert.deepEqual(nestedByKey.debtorDays, [19, 19]);
+  assert.deepEqual(nestedByKey.inventoryDays, [null, null]);
+  assert.deepEqual(nestedByKey.rocePct, [8, 16]);
+  assert.deepEqual(marNested.missingInputs, ["Inventories", "Trade Payables"]);
 });

@@ -2560,17 +2560,19 @@ footer {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.stock-ratios-block {
-  padding-top: 2px;
-}
-.stock-ratios-head {
+.stock-ratios-section .stock-ratios-head {
   align-items: flex-start;
   margin-bottom: 14px;
 }
 .stock-ratios-head h2 {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 700;
   margin: 0;
+}
+.stock-ratios-note {
+  margin: 12px 0 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 .stock-ratios-basis {
   margin: 4px 0 0;

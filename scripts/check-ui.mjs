@@ -488,9 +488,9 @@ try {
       "!document.querySelector('.stock-page').innerText.match(/Semantic Fundamental Layer|Narrative Translators|Layer [12]|Analyst ratio matrix|Valuation, Profitability, Leverage/i)",
     ),
   );
-  await waitFor("document.querySelectorAll('.stock-ratios-table tbody tr').length === 6");
+  await waitFor("document.querySelectorAll('#stock-ratios .stock-ratios-table tbody tr').length === 6");
   const ratioLabels = await evaluate(
-    "[...document.querySelectorAll('.stock-ratios-table tbody th')].map(th => th.textContent)",
+    "[...document.querySelectorAll('#stock-ratios .stock-ratios-table tbody th')].map(th => th.textContent)",
   );
   assert.deepEqual(ratioLabels, [
     "Debtor Days",
@@ -500,13 +500,14 @@ try {
     "Working Capital Days",
     "ROCE %",
   ]);
-  await evaluate("document.querySelector('.stock-basis-link').click()");
+  await evaluate("document.querySelector('#stock-ratios .stock-basis-link').click()");
   await waitFor(
-    "document.querySelector('.stock-ratios-basis').textContent.includes('Standalone')",
+    "document.querySelector('#stock-ratios .stock-ratios-basis').textContent.includes('Standalone')",
   );
   console.log("Multi-year Ratios table and Consolidated/Standalone switch passed");
   for (const id of [
     "stock-fundamentals",
+    "stock-ratios",
     "stock-analysis",
     "stock-financials",
     "stock-notes",

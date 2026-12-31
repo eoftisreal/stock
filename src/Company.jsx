@@ -104,6 +104,7 @@ const CHART_RANGES = [
 const SECTION_IDS = [
   "stock-overview",
   "stock-fundamentals",
+  "stock-ratios",
   "stock-analysis",
   "stock-financials",
   "stock-peers",
@@ -984,6 +985,7 @@ export default function Company({
         {[
           ["stock-overview", "Overview"],
           ["stock-fundamentals", "Fundamentals"],
+          ["stock-ratios", "Ratios"],
           ["stock-analysis", "Analysis"],
           ["stock-financials", "Financials"],
           ...(peers.length > 1 ? [["stock-peers", "Peers"]] : []),
@@ -1077,164 +1079,169 @@ export default function Company({
         </div>
       </section>
 
-      {/* Fundamental Summary & Multi-Year Ratios Table */}
+      {/* Fundamental Key Numbers */}
       <section id="stock-fundamentals" className="panel stock-fundamentals">
-        <div className="stock-fundamentals-summary">
-          <div className="sectionhead">
-            <div>
-              <h2>Fundamentals</h2>
-              <span className="stock-section-hint">Key company numbers</span>
-            </div>
-            <div className="actions">
-              <button disabled={busy} onClick={() => setRetry((r) => r + 1)}>
-                {busy ? "Refreshing…" : "Refresh data"}
-              </button>
-            </div>
+        <div className="sectionhead">
+          <div>
+            <h2>Fundamentals</h2>
+            <span className="stock-section-hint">Key company numbers</span>
           </div>
-          <div className="stock-fundamental-grid">
-            {[
-              ["Market cap", "marketCap"],
-              ["P/E ratio", "pe"],
-              ["P/B ratio", "pb"],
-              ["ROE", "roe"],
-              ["ROCE", "roce"],
-              ["EPS", "eps"],
-              ["Dividend yield", "dividendYield"],
-              ["Debt to equity", "debtEquity"],
-            ].map(([label, key]) => (
-              <div
-                key={key}
-                className="stock-fundamental-tile"
-                title={
-                  enrichedStock[key + "Source"]
-                    ? metricDetails(enrichedStock, key)
-                    : FIELDS[key][0]
+          <div className="actions">
+            <button disabled={busy} onClick={() => setRetry((r) => r + 1)}>
+              {busy ? "Refreshing…" : "Refresh data"}
+            </button>
+          </div>
+        </div>
+        <div className="stock-fundamental-grid">
+          {[
+            ["Market cap", "marketCap"],
+            ["P/E ratio", "pe"],
+            ["P/B ratio", "pb"],
+            ["ROE", "roe"],
+            ["ROCE", "roce"],
+            ["EPS", "eps"],
+            ["Dividend yield", "dividendYield"],
+            ["Debt to equity", "debtEquity"],
+          ].map(([label, key]) => (
+            <div
+              key={key}
+              className="stock-fundamental-tile"
+              title={
+                enrichedStock[key + "Source"]
+                  ? metricDetails(enrichedStock, key)
+                  : FIELDS[key][0]
+              }
+            >
+              <span>{label}</span>
+              <strong>{fmtCompact(enrichedStock[key], key)}</strong>
+              {key === "eps" && Math.abs(enrichedStock.eps) > 10000 && (
+                <small className="metric-review">
+                  Review required · reported EPS
+                </small>
+              )}
+            </div>
+          ))}
+        </div>
+        {error && (
+          <div className="notice error">
+            <span>{error}</span>
+            <button onClick={() => setRetry((r) => r + 1)}>Retry</button>
+          </div>
+        )}
+        {dataWarning && <p className="notice">{dataWarning}</p>}
+        {metricReview(enrichedStock, "eps") && (
+          <aside className="notice stock-review-notice" role="note">
+            <div>
+              <strong>Reported EPS requires review.</strong>
+              <p>{metricReview(enrichedStock, "eps").reason}</p>
+              {metricReview(enrichedStock, "eps").evidenceUrl && (
+                <a
+                  href={metricReview(enrichedStock, "eps").evidenceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Company filing · notes 3 and 7
+                </a>
+              )}
+            </div>
+          </aside>
+        )}
+        <p className="muted tiny stock-note-line" style={{ marginBottom: 0 }}>
+          {peReconciliation(enrichedStock)}
+        </p>
+      </section>
+
+      {/* Dedicated Multi-Year Ratios Section */}
+      <section
+        id="stock-ratios"
+        className="panel stock-ratios-section"
+        aria-label="Multi-year ratios"
+      >
+        <div className="sectionhead stock-ratios-head">
+          <div>
+            <h2>Ratios</h2>
+            <p className="stock-ratios-basis">
+              <span>
+                {basis === "consolidated" ? "Consolidated" : "Standalone"}
+              </span>
+              <span aria-hidden="true"> / </span>
+              <button
+                type="button"
+                className="stock-basis-link"
+                onClick={() =>
+                  setBasis(
+                    basis === "consolidated" ? "standalone" : "consolidated",
+                  )
                 }
               >
-                <span>{label}</span>
-                <strong>{fmtCompact(enrichedStock[key], key)}</strong>
-                {key === "eps" && Math.abs(enrichedStock.eps) > 10000 && (
-                  <small className="metric-review">
-                    Review required · reported EPS
-                  </small>
-                )}
-              </div>
-            ))}
+                View {basis === "consolidated" ? "Standalone" : "Consolidated"}
+              </button>
+            </p>
           </div>
+          <span className="stock-section-hint">Annual filings</span>
         </div>
 
-        <div className="stock-ratios-block">
-          <div className="sectionhead stock-ratios-head">
-            <div>
-              <h2>Ratios</h2>
-              <p className="stock-ratios-basis">
-                <span>
-                  {basis === "consolidated" ? "Consolidated" : "Standalone"}
-                </span>
-                <span aria-hidden="true"> / </span>
-                <button
-                  type="button"
-                  className="stock-basis-link"
-                  onClick={() =>
-                    setBasis(
-                      basis === "consolidated" ? "standalone" : "consolidated",
-                    )
-                  }
-                >
-                  View{" "}
-                  {basis === "consolidated" ? "Standalone" : "Consolidated"}
-                </button>
-              </p>
-            </div>
-            <span className="stock-section-hint">Annual filings</span>
-          </div>
-
-          {error && (
-            <div className="notice error">
-              <span>{error}</span>
-              <button onClick={() => setRetry((r) => r + 1)}>Retry</button>
-            </div>
-          )}
-          {dataWarning && <p className="notice">{dataWarning}</p>}
-
-          {metricReview(enrichedStock, "eps") && (
-            <aside className="notice stock-review-notice" role="note">
-              <div>
-                <strong>Reported EPS requires review.</strong>
-                <p>{metricReview(enrichedStock, "eps").reason}</p>
-                {metricReview(enrichedStock, "eps").evidenceUrl && (
-                  <a
-                    href={metricReview(enrichedStock, "eps").evidenceUrl}
-                    target="_blank"
-                    rel="noreferrer"
+        {busy && !historicalRatios.hasAnyData ? (
+          <div
+            className="skeleton stock-ratios-skeleton"
+            aria-label="Loading ratios"
+          />
+        ) : historicalRatios.hasAnyData ? (
+          <div className="tablewrap stock-ratios-wrap">
+            <table className="stock-ratios-table">
+              <thead>
+                <tr>
+                  <th aria-label="Ratio metric" />
+                  {historicalRatios.periods.map((p) => (
+                    <th key={p} className="num-cell">
+                      {p}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {historicalRatios.rows.map((row) => (
+                  <tr
+                    key={row.key}
+                    className={row.emphasis ? "is-emphasis" : undefined}
                   >
-                    Company filing · notes 3 and 7
-                  </a>
-                )}
-              </div>
-            </aside>
-          )}
-
-          {busy && !historicalRatios.hasAnyData ? (
-            <div
-              className="skeleton stock-ratios-skeleton"
-              aria-label="Loading ratios"
-            />
-          ) : historicalRatios.hasAnyData ? (
-            <div className="tablewrap stock-ratios-wrap">
-              <table className="stock-ratios-table">
-                <thead>
-                  <tr>
-                    <th aria-label="Ratio metric" />
-                    {historicalRatios.periods.map((p) => (
-                      <th key={p} className="num-cell">
-                        {p}
-                      </th>
+                    <th scope="row">{row.label}</th>
+                    {row.values.map((val, i) => (
+                      <td key={historicalRatios.periods[i]} className="num-cell">
+                        {val == null
+                          ? "—"
+                          : `${val.toLocaleString("en-IN")}${row.unit}`}
+                      </td>
                     ))}
                   </tr>
-                </thead>
-                <tbody>
-                  {historicalRatios.rows.map((row) => (
-                    <tr
-                      key={row.key}
-                      className={row.emphasis ? "is-emphasis" : undefined}
-                    >
-                      <th scope="row">{row.label}</th>
-                      {row.values.map((val, i) => (
-                        <td key={historicalRatios.periods[i]} className="num-cell">
-                          {val == null
-                            ? "—"
-                            : `${val.toLocaleString("en-IN")}${row.unit}`}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="empty stock-ratios-empty">
-              No {basis} annual balance sheet and income line items are
-              available to compute Debtor Days, Inventory Days, Days Payable,
-              Cash Conversion Cycle, Working Capital Days, or ROCE %.
-            </div>
-          )}
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty stock-ratios-empty">
+            No {basis} annual balance sheet and income line items are available
+            to compute Debtor Days, Inventory Days, Days Payable, Cash
+            Conversion Cycle, Working Capital Days, or ROCE %.
+          </div>
+        )}
 
-          <p className="muted tiny stock-note-line">
-            {peReconciliation(enrichedStock)}{" "}
-            {historicalRatios.hasAnyData
-              ? `Inventory & Payable Days use ${
-                  historicalRatios.cogsBasis === "cogs"
-                    ? "cost of goods sold"
-                    : "revenue (COGS not reported separately)"
-                }; Working Capital Days uses ${
-                  historicalRatios.workingCapitalBasis === "non-cash"
-                    ? "non-cash current assets minus current liabilities ex. short-term borrowings"
-                    : "current assets minus current liabilities"
-                }; missing line items show —.`
-              : ""}
+        {historicalRatios.hasAnyData && (
+          <p className="muted tiny stock-ratios-note">
+            Inventory &amp; Payable Days use{" "}
+            {historicalRatios.cogsBasis === "cogs"
+              ? "cost of goods sold"
+              : "revenue (COGS not reported separately)"}
+            . Working Capital Days uses{" "}
+            {historicalRatios.workingCapitalBasis === "non-cash"
+              ? "non-cash current assets minus current liabilities ex. short-term borrowings"
+              : "current assets minus current liabilities"}
+            .{" "}
+            {historicalRatios.missingInputs?.length
+              ? `Not reported in the loaded ${basis} balance sheet: ${historicalRatios.missingInputs.join(", ")}.`
+              : "Missing line items show —."}
           </p>
-        </div>
+        )}
       </section>
 
       {/* Executive Verdict Card & Multi-Factor Health Scorecard */}
