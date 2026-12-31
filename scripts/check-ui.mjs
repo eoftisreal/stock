@@ -541,7 +541,12 @@ try {
     await evaluate(
       "[...document.querySelectorAll('[data-metric=inventoryDays]')].map(el=>el.innerText)",
     ),
-    ["—", "—"],
+    [],
+  );
+  assert.ok(
+    await evaluate(
+      "document.querySelector('.stock-ratios-note').innerText.includes('Inventories')",
+    ),
   );
   await evaluate(`(()=>{
     const panel=document.querySelector('.annual-inputs');
@@ -701,6 +706,29 @@ try {
     ),
   );
   console.log("Bank score: unsupported model, neutral withheld indicator");
+  await send("Page.navigate", { url: base + "/data-&-setup" });
+  await waitFor(
+    `!!document.querySelector('[aria-label="Annual figures"] input:not(:disabled)')`,
+  );
+  await evaluate(`(()=>{
+    const field=document.querySelector('[aria-label="Annual figures"] input');
+    const files=new DataTransfer();
+    files.items.add(new File(["symbol,basis,period,inventory\\nVISL,standalone,2025-03,345\\nRELIANCE,consolidated,2026-03,987"],"annual.csv"));
+    field.files=files.files;
+    field.dispatchEvent(new Event("change",{bubbles:true}));
+  })()`);
+  await waitFor(
+    "document.body.innerText.includes('2 annual records across 2 companies')",
+  );
+  await evaluate(
+    `document.querySelector('[aria-label="Annual figures"] button.primary').click()`,
+  );
+  await waitFor(
+    `JSON.parse(localStorage.getItem("stockscope.v2")).annualFigures?.["NSE_EQ|INE1CLE01013:standalone"]?.["2025-03"]?.inventory===345`,
+  );
+  console.log(
+    "Annual CSV import stores multiple companies and reporting bases",
+  );
   await send("Page.navigate", { url: base + "/screener" });
   await waitFor(
     "Boolean(document.querySelector('.results tbody tr .companylink'))",

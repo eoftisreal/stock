@@ -12,7 +12,13 @@ Signed figures show the difference from the baseline. For example, an ROE of 18%
 
 Open **Ratios** on a company page. The table uses closing balances, a 365-day year and unrounded components for the cash conversion cycle. Expand the inputs to check the calculations or supply missing figures in ₹ crore. Saved inputs stay in the browser workspace and are included in its backup. They are scoped to the instrument, reporting basis and fiscal period.
 
-The table shows up to 12 years. For Reliance Industries, `data/annual-filings.json` covers March 2015–2026 using the six linked reports and recent annual statement totals. The archive is maintained manually. A matching total asset figure in an overlapping year verifies the selected basis before extending the history. Conflicting years are excluded from supplementation. No extra data service is called.
+The table shows up to 12 years. The manually maintained archive in `data/annual-filings.json` covers March 2015–2026 for Hindustan Unilever and Reliance Industries, and March 2023–2026 for ITC and TCS. Filing links appear under the inputs. A matching total asset figure in an overlapping year verifies the selected basis before extending the history. Conflicting years are excluded from supplementation. No extra data service is called.
+
+For TCS, trade receivables include billed and unbilled amounts. The consolidated reports give cost of revenue. The standalone statements do not provide that breakdown, so standalone inventory days, payable days and the cash cycle require a separate cost figure. For HUL, FY25 consolidated cost figures follow the FY25 results, while the standalone view uses the FY26 comparative figures to match the basis of the annual revenue series.
+
+When an entire ratio has no inputs, the table lists what is missing and shows available measures such as current ratio, net profit margin, asset turnover and return on assets. The last two use closing total assets. A missing trade balance is never inferred from total assets or liabilities.
+
+Use **Data & setup → Annual figures** to download a template and import multiple companies and years. Each CSV row needs `symbol`, `basis` (consolidated or standalone), `period` (YYYY-MM) and at least one amount in ₹ crore from `receivables`, `inventory`, `payables` and `cogs`. Use plain numbers. Blank cells preserve previous entries. Only matching annual statement periods appear. Changes are local to the browser and included in workspace backups.
 
 An ≈ beside a row identifies estimates using materials, purchases and inventory changes for cost of sales or operating profit for EBIT. Hover over a cell for its basis and value. Open **Inputs & formulas** to see the figures, filing links and year-end ROCE to two decimal places. The main table rounds ROCE to a whole percentage.
 

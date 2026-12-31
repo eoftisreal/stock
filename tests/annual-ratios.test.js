@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { computeHistoricalRatios } from "../shared/fundamentals.js";
 import { validateWorkspace } from "../shared/workspace.js";
+import { parseAnnualFigures, mergeAnnualFigures } from "../shared/import.js";
 
 const instrument = "NSE_EQ|INE002A01018";
 const filings = JSON.parse(
@@ -30,6 +31,103 @@ const annual = {
 };
 const metrics = (result) =>
   Object.fromEntries(result.rows.map((r) => [r.key, r.values.at(-1)]));
+
+test("published annual filings match HUL, ITC and TCS by instrument and basis", () => {
+  const archive = JSON.parse(
+    readFileSync(new URL("../data/annual-filings.json", import.meta.url)),
+  );
+  for (const [isin, assets, standaloneAssets, years] of [
+    ["INE030A01027", 79752, 77982, 12],
+    ["INE154A01025", 93792.38, 88915.86, 4],
+    ["INE467B01029", 182372, 149268, 4],
+  ]) {
+    for (const basis of ["consolidated", "standalone"]) {
+      const filings = archive["NSE_EQ|" + isin];
+      const result = computeHistoricalRatios({
+        filings,
+        selectedBasis: basis,
+        incomePayload: statement({}, basis),
+        balancePayload: statement(
+          {
+            "Total Assets":
+              basis === "consolidated" ? assets : standaloneAssets,
+          },
+          basis,
+        ),
+      });
+      assert.equal(result.periods.length, years);
+      for (const d of result.details) {
+        assert.ok(filings.sources[d.source]);
+        if (d.costSource) assert.ok(filings.sources[d.costSource]);
+      }
+      if (isin === "INE467B01029" && basis === "standalone") {
+        assert.equal(metrics(result).inventoryDays, null);
+        assert.equal(metrics(result).debtorDays, 94);
+      } else
+        for (const row of result.rows.slice(0, 6))
+          assert.ok(row.values.every(Number.isFinite), isin + " " + row.key);
+      if (isin === "INE030A01027" && basis === "consolidated") {
+        assert.equal(metrics(result).debtorDays, 19);
+        assert.equal(metrics(result).cashConversionCycle, -79);
+        assert.equal(result.details[0].receivables, 1010.28);
+        assert.deepEqual(result.rows[4].values.slice(-4), [30, 50, 32, 20]);
+      }
+    }
+  }
+});
+
+test("totals-only records support other clearly labelled ratios, with no invented balances", () => {
+  const r = computeHistoricalRatios({
+    incomePayload: statement({ Revenue: 100, "Profit After Tax": 12 }),
+    balancePayload: statement({
+      "Total Assets": 200,
+      "Current Assets": 60,
+      "Current Liabilities": 50,
+    }),
+  });
+  const m = metrics(r);
+  assert.equal(m.inventoryDays, null);
+  assert.equal(m.debtorDays, null);
+  assert.equal(m.currentRatio, 1.2);
+  assert.equal(m.netMargin, 12);
+  assert.equal(m.returnOnAssets, 6);
+  assert.equal(m.assetTurnover, 0.5);
+});
+
+test("bulk annual records preserve blanks, reject duplicates and fill only matching statements", () => {
+  const catalog = [
+    { symbol: "ABC", key: instrument },
+    { symbol: "HINDUNILVR", key: "NSE_EQ|INE030A01027" },
+  ];
+  const header = "symbol,period,basis,inventory,receivables,payables,cogs\n";
+  const row = "ABC,2026-03,consolidated,0,,500,1000";
+  const csv = header + row + "\nHINDUNILVR,2025-03,standalone,333,,100,450";
+  const { updates, symbols, count } = parseAnnualFigures(csv, catalog);
+  assert.equal(symbols, 2);
+  assert.equal(count, 2);
+  const key = instrument + ":consolidated";
+  const before = { [key]: { "2026-03": { receivables: 1000, inventory: 25 } } };
+  const merged = mergeAnnualFigures(before, updates);
+  assert.equal(before[key]["2026-03"].inventory, 25);
+  assert.equal(merged[key]["2026-03"].receivables, 1000);
+  const report = computeHistoricalRatios({
+    ...annual,
+    filings: undefined,
+    manual: merged[key],
+  });
+  assert.equal(metrics(report).inventoryDays, 0);
+  assert.equal(metrics(report).daysPayable, 183);
+  assert.deepEqual(report.missingInputs, []);
+  for (const invalid of [
+    row,
+    row.replace("ABC", "MISSING"),
+    row.replace("2026-03", "2026-13"),
+    row.replace(",0,", ",-1,"),
+    row.replace("1000", "0"),
+  ]) {
+    assert.throws(() => parseAnnualFigures(csv + "\n" + invalid, catalog));
+  }
+});
 
 test("matched annual filing completes Reliance ratios using signed changes in inventory", () => {
   const result = computeHistoricalRatios(annual);

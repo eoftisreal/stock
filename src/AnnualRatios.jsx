@@ -44,7 +44,11 @@ function HistoryScroll({ periods, children, className = "" }) {
 function AnnualInputs({ result, manual, onSave, filings }) {
   const [saved, setSaved] = useState(false);
   const { details, periods } = result;
-  const sources = [...new Set(details.map((d) => d.source).filter(Boolean))];
+  const sources = [
+    ...new Set(
+      details.flatMap((d) => [d.source, d.costSource]).filter(Boolean),
+    ),
+  ];
   const editable = details.some((d) =>
     fields.some(([field]) => !d.locked[field]),
   );
@@ -114,6 +118,8 @@ function AnnualInputs({ result, manual, onSave, filings }) {
                 ...costComponents,
                 ["ca", "Current assets"],
                 ["cl", "Current liabilities"],
+                ["assets", "Total assets"],
+                ["profit", "Profit after tax"],
                 ["ebit", "Earnings for ROCE"],
                 ["ce", "Capital employed"],
               ].map(([field, label]) => (
@@ -147,14 +153,10 @@ function AnnualInputs({ result, manual, onSave, filings }) {
                 </tr>
               ))}
               {result.rows
-                .filter((row) =>
-                  ["rocePct", "currentRatio", "netMargin"].includes(row.key),
-                )
+                .filter((row) => row.key === "rocePct")
                 .map((row) => (
                   <tr key={row.key}>
-                    <th scope="row">
-                      {row.key === "rocePct" ? "Year-end ROCE" : row.label}
-                    </th>
+                    <th scope="row">Year-end ROCE</th>
                     {row.values.map((value, i) => (
                       <td className="num-cell" key={periods[i]}>
                         {value == null
@@ -201,6 +203,18 @@ function AnnualInputs({ result, manual, onSave, filings }) {
           Capital employed uses equity plus debt when available, otherwise total
           assets less current liabilities.
         </li>
+        {result.rows.length > 6 && (
+          <>
+            <li>
+              Current ratio uses current assets ÷ current liabilities. Net
+              profit margin uses profit after tax ÷ revenue.
+            </li>
+            <li>
+              Asset turnover and return on assets divide revenue and profit
+              after tax, respectively, by year-end total assets.
+            </li>
+          </>
+        )}
       </ul>
       {sources.length > 0 && (
         <p>
@@ -222,9 +236,13 @@ function AnnualInputs({ result, manual, onSave, filings }) {
 }
 
 export default function AnnualRatios({ result, manual, onSave, filings }) {
-  const rows = result.rows.filter(
-    (r) => r.key !== "currentRatio" && r.key !== "netMargin",
+  const available = result.rows.filter((row) =>
+    row.values.some((v) => v != null),
   );
+  const rows = available.slice(0, 6);
+  const missing = result.rows
+    .slice(0, 6)
+    .filter((row) => row.values.every((v) => v == null));
   const hasGaps = rows.some((r) => r.values.some((v) => v == null));
   return (
     <>
@@ -280,7 +298,10 @@ export default function AnnualRatios({ result, manual, onSave, filings }) {
                           (estimated ? " · " + estimated : "")
                         }
                       >
-                        {val == null ? "—" : fmt(Math.round(val)) + row.unit}
+                        {val == null
+                          ? "—"
+                          : fmt(row.key === "rocePct" ? Math.round(val) : val) +
+                            row.unit}
                       </td>
                     );
                   })}
@@ -290,11 +311,17 @@ export default function AnnualRatios({ result, manual, onSave, filings }) {
           </table>
         </HistoryScroll>
       )}
-      {hasGaps && (
+      {(hasGaps || missing.length > 0) && (
         <p className="stock-ratios-note">
-          — indicates missing statement figures.{" "}
+          {missing.length > 0 &&
+            "Unavailable for these years — " +
+              missing.map((r) => r.label).join(", ") +
+              ". "}
+          {hasGaps && "A dash indicates a missing figure. "}
           {result.missingInputs.length > 0 &&
-            "Open Add figures to supply them."}
+            "Missing inputs include " + result.missingInputs.join(", ") + ". "}
+          {result.missingInputs.length > 0 &&
+            "Use Add figures or import annual figures in Data & setup."}
         </p>
       )}
       <AnnualInputs

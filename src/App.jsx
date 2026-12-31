@@ -9,6 +9,7 @@ import React, {
 import { readRoute, routeUrl } from "../shared/routes.js";
 import { validateWorkspace } from "../shared/workspace.js";
 import CompanyLoading from "./CompanyLoading.jsx";
+import AnnualImport from "./AnnualImport.jsx";
 import Compare from "./Compare.jsx";
 let companyModule;
 const loadCompanyModule = () => (companyModule ??= import("./Company.jsx"));
@@ -3278,6 +3279,10 @@ export default function App() {
                   )}
                 </section>
 
+                <AnnualImport
+                  catalog={catalog}
+                  onChange={(value) => update("annualFigures", value)}
+                />
                 <section className="panel">
                   <h2>Workspace backup</h2>
                   <p className="muted tiny">

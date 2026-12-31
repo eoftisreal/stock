@@ -666,7 +666,9 @@ export function computeHistoricalRatios({
     wcValues = [],
     roceValues = [],
     liquidity = [],
-    margins = [];
+    margins = [],
+    turnover = [],
+    returnsOnAssets = [];
   const asDays = (value, denominator) =>
     value >= 0 && value != null && denominator > 0
       ? (value * 365) / denominator
@@ -741,6 +743,15 @@ export function computeHistoricalRatios({
         ? Number(((netIncome.get(k) * 100) / rev).toFixed(1))
         : null,
     );
+    const assets = totalAssets.get(k);
+    turnover.push(
+      assets > 0 && rev != null ? Number((rev / assets).toFixed(2)) : null,
+    );
+    returnsOnAssets.push(
+      assets > 0 && netIncome.has(k)
+        ? Number(((netIncome.get(k) * 100) / assets).toFixed(2))
+        : null,
+    );
     details.push({
       key: k,
       rev,
@@ -756,10 +767,14 @@ export function computeHistoricalRatios({
       ce,
       ca,
       cl,
+      assets,
+      profit: netIncome.get(k),
       operatingProxy: !ebitExplicit.has(k) && !hasPbt && ebit != null,
       locked,
       sources,
       source: filing?.source,
+      costSource:
+        filing?.cogs != null && !cogsExplicit.has(k) ? filing.costSource : null,
     });
   }
 
@@ -799,25 +814,38 @@ export function computeHistoricalRatios({
     },
   ];
 
-  if (
-    details.some(
-      (d) => !d.locked.receivables || !d.locked.inventory || !d.locked.payables,
-    )
-  ) {
-    if (liquidity.some((v) => v != null))
-      rows.push({
-        key: "currentRatio",
-        label: "Current Ratio",
-        unit: "×",
-        values: liquidity,
-      });
-    if (margins.some((v) => v != null))
-      rows.push({
-        key: "netMargin",
-        label: "Net Profit Margin",
-        unit: "%",
-        values: margins,
-      });
+  // Keep the requested ratios distinct from other ratios supported by totals.
+  // Never fill a missing trade balance with a current-asset or liability total.
+  const supplemental = [
+    {
+      key: "currentRatio",
+      label: "Current Ratio",
+      unit: "×",
+      values: liquidity,
+    },
+    {
+      key: "netMargin",
+      label: "Net Profit Margin",
+      unit: "%",
+      values: margins,
+    },
+    {
+      key: "assetTurnover",
+      label: "Asset Turnover (year-end)",
+      unit: "×",
+      values: turnover,
+    },
+    {
+      key: "returnOnAssets",
+      label: "ROA (year-end)",
+      unit: "%",
+      values: returnsOnAssets,
+    },
+  ];
+  if (rows.some((row) => row.values.every((v) => v == null))) {
+    rows.push(
+      ...supplemental.filter((row) => row.values.some((v) => v != null)),
+    );
   }
   const activeIndices = allKeys
     .map((_, i) => i)

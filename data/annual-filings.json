@@ -1,4 +1,81 @@
 {
+  "NSE_EQ|INE467B01029": {
+    "sources": {
+      "FY24": "https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2023-24/q4/IND%20AS/Consolidated%20and%20Standalone.pdf",
+      "FY26": "https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2025-26/q4/IND%20AS/Consolidated%20and%20Standalone.pdf",
+      "Cost FY24": "https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2023-24/q4/IFRS/Extracts%20from%20Consolidated%2C%20Unaudited%20-%20INR.pdf",
+      "Cost FY26": "https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2025-26/q4/Presentations/Q4%202025-26%20Fact%20Sheet.pdf"
+    },
+    "consolidated": {
+      "2023-03": { "source": "FY24", "assets": 143651, "currentAssets": 110270, "currentLiabilities": 43558, "revenue": 225458, "pbt": 56907, "receivables": 49954, "inventory": 28, "payables": 10515, "financeCosts": 779, "cogs": 136268, "costSource": "Cost FY24" },
+      "2024-03": { "source": "FY24", "assets": 146449, "currentAssets": 112984, "currentLiabilities": 46104, "revenue": 240893, "pbt": 61997, "receivables": 53577, "inventory": 28, "payables": 9981, "financeCosts": 778, "cogs": 143595, "costSource": "Cost FY24" },
+      "2025-03": { "source": "FY26", "assets": 159629, "currentAssets": 123011, "currentLiabilities": 53001, "revenue": 255324, "pbt": 65331, "receivables": 59046, "inventory": 21, "payables": 13909, "financeCosts": 796, "cogs": 155994, "costSource": "Cost FY26" },
+      "2026-03": { "source": "FY26", "assets": 182372, "currentAssets": 135705, "currentLiabilities": 60914, "revenue": 267021, "pbt": 65487, "receivables": 67714, "inventory": 29, "payables": 14808, "financeCosts": 1227, "cogs": 159989, "costSource": "Cost FY26" }
+    },
+    "standalone": {
+      "2023-03": { "source": "FY24", "assets": 119827, "currentAssets": 92784, "currentLiabilities": 39324, "revenue": 190354, "pbt": 51690, "receivables": 42798, "inventory": 27, "payables": 13768, "financeCosts": 695 },
+      "2024-03": { "source": "FY24", "assets": 121148, "currentAssets": 94918, "currentLiabilities": 43061, "revenue": 202359, "pbt": 57602, "receivables": 46068, "inventory": 27, "payables": 14599, "financeCosts": 673 },
+      "2025-03": { "source": "FY26", "assets": 132788, "currentAssets": 103163, "currentLiabilities": 49182, "revenue": 214853, "pbt": 62648, "receivables": 51767, "inventory": 20, "payables": 17483, "financeCosts": 703 },
+      "2026-03": { "source": "FY26", "assets": 149268, "currentAssets": 110270, "currentLiabilities": 54960, "revenue": 220938, "pbt": 62806, "receivables": 56976, "inventory": 29, "payables": 18099, "financeCosts": 1124 }
+    }
+  },
+  "NSE_EQ|INE154A01025": {
+    "sources": {
+      "FY24": "https://itcportal.com/content/dam/itc-corporate/pdfs/report-and-accounts/ITC-Report-and-Accounts-2024.pdf",
+      "FY26": "https://itcportal.com/content/dam/itc-corporate/stock-exchange-/2026/lodr-21may26.pdf"
+    },
+    "consolidated": {
+      "2023-03": { "source": "FY24", "assets": 85882.98, "currentAssets": 39670.89, "currentLiabilities": 13739.41, "revenue": 70936.85, "pbt": 25915.12, "receivables": 2956.17, "inventory": 11771.16, "payables": 4658.99, "materials": 20275.99, "purchases": 9088.37, "inventoryChange": -358.59, "financeCosts": 43.2 },
+      "2024-03": { "source": "FY24", "assets": 91826.16, "currentAssets": 41065.54, "currentLiabilities": 13690.4, "revenue": 67931.94, "pbt": 26400.28, "receivables": 4025.82, "inventory": 14152.88, "payables": 4797.83, "materials": 21772.58, "purchases": 6063.32, "inventoryChange": -588.69, "financeCosts": 45.96 },
+      "2025-03": { "source": "FY26", "assets": 88090.68, "currentAssets": 43893.28, "currentLiabilities": 14334.11, "revenue": 75323.34, "pbt": 26926.94, "receivables": 4719.67, "inventory": 15637.56, "payables": 4807.3, "materials": 23757.33, "purchases": 8947.04, "inventoryChange": -725.65, "financeCosts": 45.06 },
+      "2026-03": { "source": "FY26", "assets": 93792.38, "currentAssets": 50708.41, "currentLiabilities": 16687.27, "revenue": 78868.4, "pbt": 28033.39, "receivables": 3922.86, "inventory": 18622.96, "payables": 5639.55, "materials": 26272.33, "purchases": 8826.01, "inventoryChange": -2550.46, "financeCosts": 85.17 }
+    },
+    "standalone": {
+      "2023-03": { "source": "FY24", "assets": 82261.74, "currentAssets": 35203.44, "currentLiabilities": 12415.62, "revenue": 66043.27, "pbt": 24750.41, "receivables": 2321.33, "inventory": 10593.9, "payables": 4351.26, "materials": 19809.83, "purchases": 9109.85, "inventoryChange": -39.5, "financeCosts": 41.81 },
+      "2024-03": { "source": "FY24", "assets": 87327.6, "currentAssets": 36070.67, "currentLiabilities": 12415.61, "revenue": 62628.12, "pbt": 25632.12, "receivables": 3311.45, "inventory": 12631.51, "payables": 4489.55, "materials": 21309.84, "purchases": 6042.97, "inventoryChange": -370.71, "financeCosts": 45.73 },
+      "2025-03": { "source": "FY26", "assets": 84004.71, "currentAssets": 39758.12, "currentLiabilities": 13124.07, "revenue": 69325.58, "pbt": 26530.26, "receivables": 3910.79, "inventory": 15061.01, "payables": 4489.93, "materials": 23440.61, "purchases": 8936.22, "inventoryChange": -640.5, "financeCosts": 36.35 },
+      "2026-03": { "source": "FY26", "assets": 88915.86, "currentAssets": 46143.39, "currentLiabilities": 15191.92, "revenue": 71983.78, "pbt": 26767.6, "receivables": 2925.6, "inventory": 17931.9, "payables": 5271.9, "materials": 25939.49, "purchases": 8791.91, "inventoryChange": -2482.79, "financeCosts": 69.94 }
+    }
+  },
+  "NSE_EQ|INE030A01027": {
+    "sources": {
+      "FY16": "https://www.hul.co.in/files/origin/6408d0fc9458ec0b09b8f32cb280b00b493c9502.pdf/annual-report-2015-16.pdf",
+      "FY18": "https://www.hul.co.in/files/origin/0241a82e81aede2eab9a4eb73cccaa485975ce3a.pdf/HUL-Annual-Report-2017-18.pdf",
+      "FY20": "https://www.hul.co.in/files/origin/35c36fb05af97ad3d296a1b0a6623f15b73530c2.pdf/MQ%2720%20Results.pdf",
+      "FY22": "https://www.hul.co.in/files/92ui5egz/production/4fc89c3e37dcabd2ec705d7f91d0be2a8576b781.pdf",
+      "FY24": "https://www.hul.co.in/files/7e2f7101-672f-4926-b5b0-8265ab065d68/results-mq-24.pdf",
+      "FY25": "https://www.hul.co.in/files/outcome-of-board-meeting-24-04-2025.pdf",
+      "FY26": "https://www.hul.co.in/files/hul-mq-26-results.pdf"
+    },
+    "consolidated": {
+      "2015-03": { "source": "FY16", "assets": 14429.9, "currentAssets": 9981.2, "currentLiabilities": 9201.66, "revenue": 31972.19, "pbt": 6319.51, "receivables": 1010.28, "inventory": 2848.79, "payables": 5506.31, "materials": 12569.21, "purchases": 3549.82, "inventoryChange": 57.04, "financeCosts": 17.7 },
+      "2016-03": { "source": "FY16", "assets": 15164.85, "currentAssets": 10242.27, "currentLiabilities": 9747.39, "revenue": 33193.72, "pbt": 5946.56, "receivables": 1268.51, "inventory": 2752.13, "payables": 5727.65, "materials": 11979.89, "purchases": 3798.19, "inventoryChange": 88.28, "financeCosts": 4.54 },
+      "2017-03": { "source": "FY18", "assets": 15706, "currentAssets": 10172, "currentLiabilities": 7714, "revenue": 35759, "pbt": 6479, "receivables": 1085, "inventory": 2541, "payables": 6186, "materials": 11946, "purchases": 4223, "inventoryChange": 144, "financeCosts": 35 },
+      "2018-03": { "source": "FY18", "assets": 17862, "currentAssets": 11660, "currentLiabilities": 8887, "revenue": 36238, "pbt": 7304, "receivables": 1310, "inventory": 2513, "payables": 7170, "materials": 12927, "purchases": 3875, "inventoryChange": -72, "financeCosts": 26 },
+      "2019-03": { "source": "FY20", "assets": 18629, "currentAssets": 11914, "currentLiabilities": 8667, "revenue": 39310, "pbt": 8604, "receivables": 1816, "inventory": 2574, "payables": 7206, "materials": 13707, "purchases": 4755, "inventoryChange": 12, "financeCosts": 33 },
+      "2020-03": { "source": "FY20", "assets": 20153, "currentAssets": 12321, "currentLiabilities": 9317, "revenue": 39783, "pbt": 9173, "receivables": 1149, "inventory": 2767, "payables": 7535, "materials": 11976, "purchases": 6391, "inventoryChange": -108, "financeCosts": 118 },
+      "2021-03": { "source": "FY22", "assets": 68757, "currentAssets": 14217, "currentLiabilities": 11103, "revenue": 47028, "pbt": 10606, "receivables": 1758, "inventory": 3579, "payables": 8802, "materials": 15432, "purchases": 7121, "inventoryChange": -405, "financeCosts": 117 },
+      "2022-03": { "source": "FY22", "assets": 70517, "currentAssets": 15522, "currentLiabilities": 11280, "revenue": 52446, "pbt": 11874, "receivables": 2236, "inventory": 4096, "payables": 9068, "materials": 16446, "purchases": 9311, "inventoryChange": -22, "financeCosts": 106 },
+      "2023-03": { "source": "FY24", "assets": 73087, "currentAssets": 16998, "currentLiabilities": 12028, "revenue": 60580, "pbt": 13344, "receivables": 3079, "inventory": 4251, "payables": 9574, "materials": 20212, "purchases": 11579, "inventoryChange": -75, "financeCosts": 114 },
+      "2024-03": { "source": "FY24", "assets": 78499, "currentAssets": 21324, "currentLiabilities": 12879, "revenue": 61896, "pbt": 13926, "receivables": 2997, "inventory": 4022, "payables": 10486, "materials": 19257, "purchases": 10514, "inventoryChange": -11, "financeCosts": 334 },
+      "2025-03": { "source": "FY25", "assets": 79880, "currentAssets": 22051, "currentLiabilities": 16537, "revenue": 63121, "pbt": 14415, "receivables": 3819, "inventory": 4415, "payables": 11315, "materials": 19458, "purchases": 11273, "inventoryChange": -153, "financeCosts": 395 },
+      "2026-03": { "source": "FY26", "assets": 79752, "currentAssets": 19021, "currentLiabilities": 15549, "revenue": 64468, "pbt": 13812, "receivables": 3379, "inventory": 4789, "payables": 13325, "materials": 20981, "purchases": 11113, "inventoryChange": -429, "financeCosts": 410 }
+    },
+    "standalone": {
+      "2015-03": { "source": "FY16", "assets": 13634.06, "currentAssets": 9263.55, "currentLiabilities": 8782.82, "revenue": 30805.62, "pbt": 6187.42, "receivables": 782.94, "inventory": 2602.68, "payables": 5288.9, "materials": 11867.31, "purchases": 3697.96, "inventoryChange": 58.28, "financeCosts": 16.82 },
+      "2016-03": { "source": "FY16", "assets": 14167.03, "currentAssets": 9384.97, "currentLiabilities": 9137.15, "revenue": 31987.17, "pbt": 5870.59, "receivables": 1064.52, "inventory": 2528.36, "payables": 5497.89, "materials": 11274.73, "purchases": 3951.15, "inventoryChange": 87.11, "financeCosts": 0.18 },
+      "2017-03": { "source": "FY18", "assets": 14751, "currentAssets": 9365, "currentLiabilities": 7202, "revenue": 34487, "pbt": 6396, "receivables": 928, "inventory": 2362, "payables": 6006, "materials": 11363, "purchases": 4166, "inventoryChange": 156, "financeCosts": 22 },
+      "2018-03": { "source": "FY18", "assets": 17149, "currentAssets": 11139, "currentLiabilities": 8636, "revenue": 35218, "pbt": 7285, "receivables": 1147, "inventory": 2359, "payables": 7013, "materials": 12491, "purchases": 3812, "inventoryChange": -71, "financeCosts": 20 },
+      "2019-03": { "source": "FY20", "assets": 17865, "currentAssets": 11374, "currentLiabilities": 8353, "revenue": 38224, "pbt": 8522, "receivables": 1673, "inventory": 2422, "payables": 7070, "materials": 13240, "purchases": 4708, "inventoryChange": 12, "financeCosts": 28 },
+      "2020-03": { "source": "FY20", "assets": 19602, "currentAssets": 11908, "currentLiabilities": 9104, "revenue": 38785, "pbt": 9092, "receivables": 1046, "inventory": 2636, "payables": 7399, "materials": 11572, "purchases": 6342, "inventoryChange": -121, "financeCosts": 106 },
+      "2021-03": { "source": "FY22", "assets": 68116, "currentAssets": 13640, "currentLiabilities": 10841, "revenue": 45996, "pbt": 10490, "receivables": 1648, "inventory": 3383, "payables": 8627, "materials": 14951, "purchases": 7117, "inventoryChange": -391, "financeCosts": 108 },
+      "2022-03": { "source": "FY22", "assets": 69737, "currentAssets": 14647, "currentLiabilities": 10944, "revenue": 51193, "pbt": 11739, "receivables": 1932, "inventory": 3890, "payables": 8864, "materials": 15869, "purchases": 9274, "inventoryChange": -19, "financeCosts": 98 },
+      "2023-03": { "source": "FY24", "assets": 71825, "currentAssets": 16049, "currentLiabilities": 11627, "revenue": 59144, "pbt": 13079, "receivables": 2735, "inventory": 4031, "payables": 9391, "materials": 19229, "purchases": 11968, "inventoryChange": -53, "financeCosts": 101 },
+      "2024-03": { "source": "FY24", "assets": 77076, "currentAssets": 20296, "currentLiabilities": 12403, "revenue": 60469, "pbt": 13675, "receivables": 2690, "inventory": 3812, "payables": 10148, "materials": 17791, "purchases": 11544, "inventoryChange": -8, "financeCosts": 302 },
+      "2025-03": { "source": "FY26", "assets": 78313, "currentAssets": 20899, "currentLiabilities": 15672, "revenue": 59676, "pbt": 14313, "receivables": 3450, "inventory": 4161, "payables": 10998, "materials": 17274, "purchases": 12172, "inventoryChange": -78, "financeCosts": 350 },
+      "2026-03": { "source": "FY26", "assets": 77982, "currentAssets": 17535, "currentLiabilities": 14949, "revenue": 61975, "pbt": 14080, "receivables": 3037, "inventory": 4383, "payables": 12913, "materials": 18726, "purchases": 12753, "inventoryChange": -395, "financeCosts": 363 }
+    }
+  },
   "NSE_EQ|INE002A01018": {
     "sources": {
       "FY16": "https://www.ril.com/sites/default/files/2022-12/RIL-AR-2015-16.pdf",

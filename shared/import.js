@@ -75,6 +75,75 @@ export function parseCSV(text) {
   });
 }
 
+export const annualHeaders = [
+  "symbol",
+  "basis",
+  "period",
+  "receivables",
+  "inventory",
+  "payables",
+  "cogs",
+];
+
+// Validate the entire file before changing any saved figure. A blank cell
+// leaves a previous entry intact. A reported zero is a meaningful balance.
+export function parseAnnualFigures(text, catalog) {
+  const keys = new Map(catalog.map((s) => [s.symbol, s.key]));
+  const rows = parseCSV(text);
+  if (rows.length > 15000)
+    throw Error("Import up to 15,000 annual records at a time.");
+  if (Object.keys(rows[0]).some((k) => !annualHeaders.includes(k)))
+    throw Error("Unknown column. Use the annual figures template.");
+  const updates = {};
+  for (const [index, row] of rows.entries()) {
+    const fail = (message) => {
+      throw Error("Row " + (index + 2) + " — " + message);
+    };
+    const symbol = row.symbol?.toUpperCase();
+    const instrument = keys.get(symbol);
+    if (!/^NSE_EQ\|[A-Z0-9]{12}$/.test(instrument)) fail("Unknown NSE symbol.");
+    const basis = row.basis?.toLowerCase();
+    if (!["consolidated", "standalone"].includes(basis))
+      fail("Choose consolidated or standalone.");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(row.period))
+      fail("Use YYYY-MM for the fiscal year end.");
+    const key = instrument + ":" + basis;
+    const years = (updates[key] ??= {});
+    if (years[row.period]) fail("Duplicate company, basis and period.");
+    const values = {};
+    for (const field of annualHeaders.slice(3)) {
+      const raw = row[field];
+      if (!raw) continue;
+      const amount = Number(raw);
+      if (
+        !/^\d+(?:\.\d+)?$/.test(raw) ||
+        !Number.isFinite(amount) ||
+        (field === "cogs" && amount <= 0)
+      )
+        fail("Invalid " + field + " amount in ₹ crore.");
+      values[field] = amount;
+    }
+    if (!Object.keys(values).length) fail("Enter at least one amount.");
+    years[row.period] = values;
+  }
+  return {
+    updates,
+    count: rows.length,
+    symbols: new Set(rows.map((r) => r.symbol.toUpperCase())).size,
+  };
+}
+
+export function mergeAnnualFigures(previous = {}, updates) {
+  const next = { ...previous };
+  for (const [key, years] of Object.entries(updates)) {
+    const group = (next[key] = { ...previous[key] });
+    for (const [period, values] of Object.entries(years)) {
+      group[period] = { ...group[period], ...values };
+    }
+  }
+  return next;
+}
+
 export function validateFundamentals(records) {
   if (!Array.isArray(records) || !records.length || records.length > 15000)
     throw Error("Import 1–15,000 records.");
