@@ -361,6 +361,310 @@ export function deriveRatiosFromStatements({
   return out;
 }
 
+// Compute multi-year efficiency and return ratios from aligned annual statements.
+// Missing line items always stay null so the UI never fabricates zeros or estimates.
+export function computeHistoricalRatios({
+  incomePayload,
+  balancePayload,
+} = {}) {
+  const annualBasis = (data) => {
+    if (!data || (data.time_period && data.time_period !== "yearly"))
+      return null;
+    const basis = data.type ?? data.basis;
+    return ["consolidated", "standalone"].includes(basis) ? basis : null;
+  };
+  const incomeBasis = annualBasis(incomePayload);
+  const balanceBasis = annualBasis(balancePayload);
+  const basis =
+    incomeBasis && balanceBasis && incomeBasis === balanceBasis
+      ? incomeBasis
+      : incomeBasis || balanceBasis;
+  if (incomeBasis && balanceBasis && incomeBasis !== balanceBasis) {
+    return {
+      basis: null,
+      periods: [],
+      rows: [],
+      hasAnyData: false,
+      cogsBasis: null,
+      workingCapitalBasis: null,
+    };
+  }
+
+  const normalizeLabel = (label) =>
+    String(label || "")
+      .replaceAll("_", " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const parseDate = (period) => {
+    const raw = String(period || "").trim();
+    if (/^\d{4}$/.test(raw)) return Date.parse(`${raw}-03-31`);
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+    const m = /^(?:mar|march|fy)\s*(\d{2,4})$/i.exec(raw);
+    if (m) {
+      const year = m[1].length === 2 ? `20${m[1]}` : m[1];
+      return Date.parse(`${year}-03-31`);
+    }
+    return NaN;
+  };
+
+  const toPeriodKey = (period) => {
+    const d = parseDate(period);
+    if (Number.isFinite(d)) return new Date(d).toISOString().slice(0, 7);
+    return String(period || "").trim();
+  };
+
+  const formatPeriod = (period) => {
+    const raw = String(period || "").trim();
+    if (/^\d{4}$/.test(raw)) return `Mar ${raw}`;
+    const d = parseDate(raw);
+    if (Number.isFinite(d)) {
+      return new Date(d).toLocaleString("en-IN", {
+        timeZone: "UTC",
+        month: "short",
+        year: "numeric",
+      });
+    }
+    return raw;
+  };
+
+  const incomeRows = incomeBasis
+    ? [
+        ...statementRows(incomePayload, "full_statement"),
+        ...statementRows(incomePayload, "income_statement"),
+      ]
+    : [];
+  const balanceRows = balanceBasis
+    ? statementRows(balancePayload, "full_statement")
+    : [];
+
+  const periodLabels = new Map();
+  const periodOrder = new Map();
+  const indexRow = (row) => {
+    const map = new Map();
+    if (!row) return map;
+    for (const h of row.history || []) {
+      const key = toPeriodKey(h.period);
+      if (!key) continue;
+      if (!periodLabels.has(key)) periodLabels.set(key, formatPeriod(h.period));
+      const d = parseDate(h.period);
+      if (Number.isFinite(d) && !periodOrder.has(key)) periodOrder.set(key, d);
+      if (h.value != null && Number.isFinite(h.value) && !map.has(key)) {
+        map.set(key, h.value);
+      }
+    }
+    return map;
+  };
+
+  const findRow = (rows, patterns) => {
+    for (const pattern of patterns) {
+      const match = rows.find((r) => pattern.test(normalizeLabel(r.label)));
+      if (match) return indexRow(match);
+    }
+    return new Map();
+  };
+
+  const sales = findRow(incomeRows, [
+    /^(revenue from operations|net sales|sales|total revenue from operations|revenue)$/i,
+  ]);
+  const ebitExplicit = findRow(incomeRows, [
+    /^(operating profit ebit|ebit|operating profit|operating income|profit before interest and tax(es)?|pbit)$/i,
+  ]);
+  const pbt = findRow(incomeRows, [
+    /^(profit before tax(es)?|pbt|earnings before tax(es)?)$/i,
+  ]);
+  const financeCosts = findRow(incomeRows, [
+    /^(finance costs?|interest( expense| paid)?|borrowing costs?)$/i,
+  ]);
+  const cogsExplicit = findRow(incomeRows, [
+    /^(cost of goods sold|cogs|cost of sales|cost of revenue|total cost of goods sold)$/i,
+  ]);
+  const rawMaterials = findRow(incomeRows, [
+    /^(cost of materials? consumed|raw materials?( cost| consumed)?)$/i,
+  ]);
+  const purchases = findRow(incomeRows, [
+    /^(purchases? of stock[- ]in[- ]trade|traded goods purchased)$/i,
+  ]);
+  const inventoryChange = findRow(incomeRows, [
+    /^(changes? in inventories.*|change in inventor(y|ies))$/i,
+  ]);
+
+  const receivables = findRow(balanceRows, [
+    /^(trade receivables?|accounts? receivables?|sundry debtors?|debtors?|receivables?)$/i,
+  ]);
+  const inventories = findRow(balanceRows, [/^(inventor(y|ies))$/i]);
+  const payables = findRow(balanceRows, [
+    /^(trade payables?|accounts? payables?|sundry creditors?|creditors?|payables?)$/i,
+  ]);
+  const currentAssets = findRow(balanceRows, [
+    /^(total current assets?|current assets?)$/i,
+  ]);
+  const currentLiabilities = findRow(balanceRows, [
+    /^(total current liabilit(y|ies)|current liabilit(y|ies))$/i,
+  ]);
+  const cash = findRow(balanceRows, [
+    /^(cash and cash equivalents?|cash & cash equivalents?|cash and bank balances?|cash & equivalents?)$/i,
+  ]);
+  const shortTermDebt = findRow(balanceRows, [
+    /^(short[- ]term borrowings?|current borrowings?|short[- ]term debt)$/i,
+  ]);
+  const totalAssets = findRow(balanceRows, [
+    /^(total assets?|total asset)$/i,
+  ]);
+  const debt = findRow(balanceRows, [/^(total )?(debt|borrowings?)$/i]);
+  const equity = findRow(balanceRows, [
+    /^(shareholders[’']? equity|total equity|net worth|total shareholders[’']? funds?)$/i,
+  ]);
+
+  const allKeys = [...periodLabels.keys()].sort((a, b) => {
+    const da = periodOrder.get(a);
+    const db = periodOrder.get(b);
+    if (Number.isFinite(da) && Number.isFinite(db)) return da - db;
+    return a.localeCompare(b);
+  });
+
+  const getCogs = (k) => {
+    if (cogsExplicit.has(k) && cogsExplicit.get(k) > 0)
+      return { value: cogsExplicit.get(k), basis: "cogs" };
+    if (rawMaterials.has(k) || purchases.has(k)) {
+      const sum =
+        (rawMaterials.get(k) || 0) +
+        (purchases.get(k) || 0) +
+        (inventoryChange.get(k) || 0);
+      if (sum > 0) return { value: sum, basis: "cogs" };
+    }
+    if (sales.has(k) && sales.get(k) > 0)
+      return { value: sales.get(k), basis: "sales" };
+    return null;
+  };
+
+  const getEbit = (k) => {
+    if (ebitExplicit.has(k)) return ebitExplicit.get(k);
+    if (pbt.has(k) && financeCosts.has(k)) return pbt.get(k) + financeCosts.get(k);
+    return null;
+  };
+
+  const getCapitalEmployed = (k) => {
+    if (equity.has(k) && debt.has(k)) {
+      const ce = equity.get(k) + debt.get(k);
+      if (ce > 0) return ce;
+    }
+    if (totalAssets.has(k) && currentLiabilities.has(k)) {
+      const ce = totalAssets.get(k) - currentLiabilities.get(k);
+      if (ce > 0) return ce;
+    }
+    return null;
+  };
+
+  let usedCogsBasis = null;
+  let usedWcBasis = null;
+
+  const debtorValues = [];
+  const inventoryValues = [];
+  const payableValues = [];
+  const cccValues = [];
+  const wcValues = [];
+  const roceValues = [];
+
+  for (const k of allKeys) {
+    const rev = sales.get(k);
+    const recv = receivables.get(k);
+    const inv = inventories.get(k);
+    const pay = payables.get(k);
+    const cogs = getCogs(k);
+    if (cogs && (!usedCogsBasis || cogs.basis === "cogs")) {
+      usedCogsBasis = cogs.basis;
+    }
+
+    const debtorDays =
+      rev > 0 && recv != null ? Math.round((recv / rev) * 365) : null;
+    const inventoryDays =
+      cogs && inv != null ? Math.round((inv / cogs.value) * 365) : null;
+    const daysPayable =
+      cogs && pay != null ? Math.round((pay / cogs.value) * 365) : null;
+    const ccc =
+      debtorDays != null && inventoryDays != null && daysPayable != null
+        ? debtorDays + inventoryDays - daysPayable
+        : null;
+
+    let wcDays = null;
+    if (rev > 0 && currentAssets.has(k) && currentLiabilities.has(k)) {
+      const hasCashOrStDebt = cash.has(k) || shortTermDebt.has(k);
+      const ca = currentAssets.get(k) - (cash.get(k) || 0);
+      const cl = currentLiabilities.get(k) - (shortTermDebt.get(k) || 0);
+      wcDays = Math.round(((ca - cl) / rev) * 365);
+      usedWcBasis = hasCashOrStDebt ? "non-cash" : "standard";
+    }
+
+    const ebit = getEbit(k);
+    const ce = getCapitalEmployed(k);
+    const roce =
+      ebit != null && ce != null ? Math.round((ebit / ce) * 100) : null;
+
+    debtorValues.push(debtorDays);
+    inventoryValues.push(inventoryDays);
+    payableValues.push(daysPayable);
+    cccValues.push(ccc);
+    wcValues.push(wcDays);
+    roceValues.push(roce);
+  }
+
+  const rows = [
+    { key: "debtorDays", label: "Debtor Days", unit: "", values: debtorValues },
+    {
+      key: "inventoryDays",
+      label: "Inventory Days",
+      unit: "",
+      values: inventoryValues,
+    },
+    {
+      key: "daysPayable",
+      label: "Days Payable",
+      unit: "",
+      values: payableValues,
+    },
+    {
+      key: "cashConversionCycle",
+      label: "Cash Conversion Cycle",
+      unit: "",
+      emphasis: true,
+      values: cccValues,
+    },
+    {
+      key: "workingCapitalDays",
+      label: "Working Capital Days",
+      unit: "",
+      values: wcValues,
+    },
+    {
+      key: "rocePct",
+      label: "ROCE %",
+      unit: "%",
+      emphasis: true,
+      values: roceValues,
+    },
+  ];
+
+  const activeIndices = allKeys
+    .map((_, i) => i)
+    .filter((i) => rows.some((row) => row.values[i] != null));
+  const periods = activeIndices.map((i) => periodLabels.get(allKeys[i]));
+  const filteredRows = rows.map((row) => ({
+    ...row,
+    values: activeIndices.map((i) => row.values[i]),
+  }));
+
+  return {
+    basis,
+    periods,
+    rows: filteredRows,
+    hasAnyData: activeIndices.length > 0,
+    cogsBasis: usedCogsBasis,
+    workingCapitalBasis: usedWcBasis,
+  };
+}
+
 export function metricProvenance(stock, key) {
   return {
     source: stock[key + "Source"] || stock.source || "Source not recorded",

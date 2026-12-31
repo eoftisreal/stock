@@ -19,14 +19,13 @@ import {
 import { FIELDS, sma, rsi } from "../shared/screen.js";
 import {
   statementRows,
-  explainFundamental,
   computeExecutiveVerdict,
+  computeHistoricalRatios,
   deriveRatiosFromStatements,
   mergeStockData,
 } from "../shared/fundamentals.js";
 import {
   api,
-  displayMetric,
   metricDetails,
   fmt,
   fmtCompact,
@@ -90,20 +89,6 @@ function FinancialTable({ rows, loading = false, error = "", onRetry }) {
   );
 }
 
-const CORE_RATIO_KEYS = [
-  "pe",
-  "pb",
-  "roe",
-  "roce",
-  "opm",
-  "debtEquity",
-  "dividendYield",
-  "salesGrowth",
-  "profitGrowth",
-  "eps",
-  "promoterHolding",
-];
-
 const CHART_RANGES = [
   [5, "5D"],
   [30, "1M"],
@@ -144,17 +129,6 @@ function ChevronIcon() {
   );
 }
 
-function formatRatioValue(item) {
-  if (typeof item.value !== "number" || !Number.isFinite(item.value))
-    return "—";
-  const fixed = ["pe", "pb", "debtEquity", "eps"].includes(item.key) ||
-    item.unit === "%";
-  return `${item.value.toLocaleString("en-IN", {
-    minimumFractionDigits: fixed ? 2 : 0,
-    maximumFractionDigits: 2,
-  })}${item.unit}`;
-}
-
 export default function Company({
   stock,
   peers = [],
@@ -186,6 +160,10 @@ export default function Company({
     [chartBusy, setChartBusy] = useState(false),
     [ratiosPayload, setRatiosPayload] = useState(null),
     [incomePayload, setIncomePayload] = useState(null),
+    [annualIncomeState, setAnnualIncomeState] = useState({
+      context: null,
+      data: null,
+    }),
     [balancePayload, setBalancePayload] = useState(null),
     [cashFlowPayload, setCashFlowPayload] = useState(null),
     [error, setError] = useState(""),
@@ -305,7 +283,15 @@ export default function Company({
           ) ||
           (Array.isArray(x.data?.history) && x.data.history.length > 0);
         if (hasData) {
-          if (section === "income-statement") setIncomePayload(x.data);
+          if (section === "income-statement") {
+            setIncomePayload(x.data);
+            if (period === "yearly") {
+              setAnnualIncomeState({
+                context: `${stock.symbol}:${basis}`,
+                data: x.data,
+              });
+            }
+          }
           if (section === "balance-sheet") setBalancePayload(x.data);
           if (section === "cash-flow") setCashFlowPayload(x.data);
         }
@@ -436,6 +422,23 @@ export default function Company({
       }),
       fetchStatement("income-statement", c.signal, retry > 0),
       fetchStatement("balance-sheet", c.signal, retry > 0),
+      ...(period === "quarterly" &&
+      annualIncomeState.context !== `${stock.symbol}:${basis}`
+        ? [
+            api(
+              `/api/fundamentals/${sym}/income-statement?basis=${basis}&period=yearly${retry ? "&refresh=1" : ""}`,
+              c.signal,
+            ).then((x) => {
+              if (!c.signal.aborted && x?.data) {
+                setAnnualIncomeState({
+                  context: `${stock.symbol}:${basis}`,
+                  data: x.data,
+                });
+              }
+              return x;
+            }),
+          ]
+        : []),
     ]).then(([krRes, profRes, incRes, balRes]) => {
       if (c.signal.aborted) return;
 
@@ -564,59 +567,21 @@ export default function Company({
     [enrichedStock, ratiosPayload],
   );
 
-  const sectorBenchmarkMap = useMemo(() => {
-    const m = {};
-    if (Array.isArray(ratiosPayload)) {
-      const nameToKey = {
-        "P/E": "pe",
-        "P/B": "pb",
-        ROE: "roe",
-        ROCE: "roce",
-      };
-      for (const r of ratiosPayload) {
-        const k = nameToKey[r.name];
-        if (k) m[k] = r.sector_value;
-      }
-    }
-    return m;
-  }, [ratiosPayload]);
+  const annualIncomePayload =
+    period === "yearly" && incomePayload
+      ? incomePayload
+      : annualIncomeState.context === `${stock.symbol}:${basis}`
+        ? annualIncomeState.data
+        : null;
 
-  const explainedRatios = useMemo(
+  const historicalRatios = useMemo(
     () =>
-      CORE_RATIO_KEYS.map((k) => {
-        const item = explainFundamental(
-          k,
-          enrichedStock[k],
-          sectorBenchmarkMap[k],
-        );
-        const provenance = displayMetric(enrichedStock, k);
-        item.source = `${provenance.source} · ${provenance.period} · ${provenance.basis}`;
-        if (provenance.state !== "valid") {
-          item.status = "neutral";
-          item.statusLabel = provenance.state;
-          item.narrative =
-            provenance.state === "review-required" && k === "eps"
-              ? "Unusual reported EPS: company mapping, INR per-share units, share denominator and reporting basis require review. The raw provider figure is retained; it is excluded from EPS screening and must not be treated as a verified per-share earning."
-              : provenance.state === "unsuitable"
-                ? "Unusual return ratio: inspect equity/capital denominators. The raw figure is retained and excluded from ordinary scoring."
-                : "This input is unavailable or unsuitable for this instrument.";
-        }
-        if (enrichedStock[k + "Source"]) {
-          item.source = provenance.source;
-          if (enrichedStock[k + "AsOf"])
-            item.source += ` · as of ${enrichedStock[k + "AsOf"]}`;
-          if (enrichedStock[k + "Basis"])
-            item.source += ` · ${enrichedStock[k + "Basis"]}`;
-          item.sourceUrl = provenance.url;
-        }
-        return item;
+      computeHistoricalRatios({
+        incomePayload: annualIncomePayload,
+        balancePayload,
       }),
-    [enrichedStock, sectorBenchmarkMap],
+    [annualIncomePayload, balancePayload],
   );
-
-  const availableRatios = explainedRatios.filter(
-    (item) => item.value != null,
-  ).length;
 
   const incomeRows = statementRows(
     incomePayload,
@@ -1112,7 +1077,7 @@ export default function Company({
         </div>
       </section>
 
-      {/* Fundamental Summary & Ratio Breakdown */}
+      {/* Fundamental Summary & Multi-Year Ratios Table */}
       <section id="stock-fundamentals" className="panel stock-fundamentals">
         <div className="stock-fundamentals-summary">
           <div className="sectionhead">
@@ -1121,34 +1086,9 @@ export default function Company({
               <span className="stock-section-hint">Key company numbers</span>
             </div>
             <div className="actions">
-              <span className="signal-pill">
-                {availableRatios} / {CORE_RATIO_KEYS.length} available
-              </span>
               <button disabled={busy} onClick={() => setRetry((r) => r + 1)}>
                 {busy ? "Refreshing…" : "Refresh data"}
               </button>
-              {onToggleMode && (
-                <div
-                  className="stock-view-switch"
-                  role="group"
-                  aria-label="Ratio view mode"
-                >
-                  <button
-                    className={mode === "guided" ? "active" : ""}
-                    aria-pressed={mode === "guided"}
-                    onClick={() => mode !== "guided" && onToggleMode("guided")}
-                  >
-                    Cards
-                  </button>
-                  <button
-                    className={mode === "pro" ? "active" : ""}
-                    aria-pressed={mode === "pro"}
-                    onClick={() => mode !== "pro" && onToggleMode("pro")}
-                  >
-                    Matrix
-                  </button>
-                </div>
-              )}
             </div>
           </div>
           <div className="stock-fundamental-grid">
@@ -1183,25 +1123,32 @@ export default function Company({
           </div>
         </div>
 
-        <div className="stock-fundamentals-detail">
-          <div className="sectionhead stock-detail-head">
+        <div className="stock-ratios-block">
+          <div className="sectionhead stock-ratios-head">
             <div>
-              <p className="eyebrow">
-                {mode === "guided"
-                  ? "Ratio breakdown & plain-English context"
-                  : "Analyst ratio matrix"}
+              <h2>Ratios</h2>
+              <p className="stock-ratios-basis">
+                <span>
+                  {basis === "consolidated" ? "Consolidated" : "Standalone"}
+                </span>
+                <span aria-hidden="true"> / </span>
+                <button
+                  type="button"
+                  className="stock-basis-link"
+                  onClick={() =>
+                    setBasis(
+                      basis === "consolidated" ? "standalone" : "consolidated",
+                    )
+                  }
+                >
+                  View{" "}
+                  {basis === "consolidated" ? "Standalone" : "Consolidated"}
+                </button>
               </p>
-              <h3>Valuation, Profitability, Leverage &amp; Efficiency</h3>
             </div>
+            <span className="stock-section-hint">Annual filings</span>
           </div>
 
-          {busy && (
-            <div className="stock-skeleton-grid" aria-label="Loading ratios">
-              {[0, 1, 2].map((i) => (
-                <div className="skeleton" key={i} />
-              ))}
-            </div>
-          )}
           {error && (
             <div className="notice error">
               <span>{error}</span>
@@ -1209,12 +1156,6 @@ export default function Company({
             </div>
           )}
           {dataWarning && <p className="notice">{dataWarning}</p>}
-          {!busy && availableRatios < CORE_RATIO_KEYS.length && (
-            <p className="muted tiny stock-note-line">
-              Some ratios are not published for this instrument. Showing
-              available company data and statement calculations.
-            </p>
-          )}
 
           {metricReview(enrichedStock, "eps") && (
             <aside className="notice stock-review-notice" role="note">
@@ -1234,103 +1175,65 @@ export default function Company({
             </aside>
           )}
 
-          <p className="muted tiny stock-note-line">
-            {peReconciliation(enrichedStock)} Sector benchmarks are
-            provider-reported without disclosed population or observation date.
-          </p>
-
-          {mode === "guided" ? (
-            <div className="ratio-cards-grid stock-reveal" key="guided">
-              {explainedRatios.map((item) => (
-                <div className="ratio-card" key={item.key} title={item.tooltip}>
-                  <div className="ratio-card-top">
-                    <span className="stock-category-tag">{item.category}</span>
-                    <span className={`signal-pill ${item.status}`}>
-                      {item.statusLabel}
-                    </span>
-                  </div>
-                  <div className="ratio-head-row">
-                    <h3>{item.plainLabel}</h3>
-                    <div className="ratio-value">{formatRatioValue(item)}</div>
-                  </div>
-                  <p className="ratio-narrative">{item.narrative}</p>
-                  {item.sectorComparison && (
-                    <p className="ratio-benchmark">{item.sectorComparison}</p>
-                  )}
-                  <details className="ratio-details">
-                    <summary>
-                      <span>Details, source &amp; formula</span>
-                      <ChevronIcon />
-                    </summary>
-                    <div className="ratio-meta">
-                      <p>{metricDetails(enrichedStock, item.key)}</p>
-                      <span>
-                        <b>Source:</b>{" "}
-                        {item.sourceUrl ? (
-                          <a
-                            href={item.sourceUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {item.source}
-                          </a>
-                        ) : (
-                          item.source
-                        )}
-                      </span>
-                      <span>
-                        <b>Formula:</b> {item.formula}
-                      </span>
-                    </div>
-                  </details>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="tablewrap stock-reveal" key="pro">
-              <table className="density-compact">
+          {busy && !historicalRatios.hasAnyData ? (
+            <div
+              className="skeleton stock-ratios-skeleton"
+              aria-label="Loading ratios"
+            />
+          ) : historicalRatios.hasAnyData ? (
+            <div className="tablewrap stock-ratios-wrap">
+              <table className="stock-ratios-table">
                 <thead>
                   <tr>
-                    <th>Ratio &amp; Meaning</th>
-                    <th>Category</th>
-                    <th>Company</th>
-                    <th>Sector Benchmark</th>
-                    <th>Status</th>
-                    <th>Formula</th>
+                    <th aria-label="Ratio metric" />
+                    {historicalRatios.periods.map((p) => (
+                      <th key={p} className="num-cell">
+                        {p}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {explainedRatios.map((item) => (
-                    <tr key={item.key}>
-                      <td style={{ textAlign: "left" }}>
-                        <b>{item.technicalLabel}</b>
-                        <small className="muted" style={{ display: "block" }}>
-                          {item.plainLabel}
-                        </small>
-                      </td>
-                      <td style={{ textAlign: "left" }}>{item.category}</td>
-                      <td className="num-cell" title={`Source: ${item.source}`}>
-                        {formatRatioValue(item)}
-                      </td>
-                      <td className="num-cell">
-                        {item.sectorMedian != null
-                          ? `${fmt(item.sectorMedian)}${item.unit}`
-                          : "—"}
-                      </td>
-                      <td style={{ textAlign: "left" }}>
-                        <span className={`signal-pill ${item.status}`}>
-                          {item.statusLabel}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: "left" }} className="muted tiny">
-                        {item.formula}
-                      </td>
+                  {historicalRatios.rows.map((row) => (
+                    <tr
+                      key={row.key}
+                      className={row.emphasis ? "is-emphasis" : undefined}
+                    >
+                      <th scope="row">{row.label}</th>
+                      {row.values.map((val, i) => (
+                        <td key={historicalRatios.periods[i]} className="num-cell">
+                          {val == null
+                            ? "—"
+                            : `${val.toLocaleString("en-IN")}${row.unit}`}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          ) : (
+            <div className="empty stock-ratios-empty">
+              No {basis} annual balance sheet and income line items are
+              available to compute Debtor Days, Inventory Days, Days Payable,
+              Cash Conversion Cycle, Working Capital Days, or ROCE %.
+            </div>
           )}
+
+          <p className="muted tiny stock-note-line">
+            {peReconciliation(enrichedStock)}{" "}
+            {historicalRatios.hasAnyData
+              ? `Inventory & Payable Days use ${
+                  historicalRatios.cogsBasis === "cogs"
+                    ? "cost of goods sold"
+                    : "revenue (COGS not reported separately)"
+                }; Working Capital Days uses ${
+                  historicalRatios.workingCapitalBasis === "non-cash"
+                    ? "non-cash current assets minus current liabilities ex. short-term borrowings"
+                    : "current assets minus current liabilities"
+                }; missing line items show —.`
+              : ""}
+          </p>
         </div>
       </section>
 

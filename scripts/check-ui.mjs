@@ -137,6 +137,99 @@ app.get("/api/*", async (req, res) => {
   }
   if (req.path.endsWith("/profile"))
     return res.json({ data: { company_profile: "Fixture company profile" } });
+  if (req.path.endsWith("/income-statement")) {
+    const basis = req.query.basis === "standalone" ? "standalone" : "consolidated";
+    return res.json({
+      data: {
+        type: basis,
+        time_period: req.query.period === "quarterly" ? "quarterly" : "yearly",
+        units_in: "crore",
+        full_statement: [
+          {
+            particular: "Revenue_from_Operations",
+            history: [
+              { period: "2025", value: basis === "standalone" ? 5000 : 7300 },
+              { period: "2026", value: basis === "standalone" ? 5500 : 8030 },
+            ],
+          },
+          {
+            particular: "Cost_of_Goods_Sold",
+            history: [
+              { period: "2025", value: 3650 },
+              { period: "2026", value: 4015 },
+            ],
+          },
+          {
+            particular: "Operating_Profit_EBIT",
+            history: [
+              { period: "2025", value: 1120 },
+              { period: "2026", value: 1300 },
+            ],
+          },
+        ],
+      },
+    });
+  }
+  if (req.path.endsWith("/balance-sheet")) {
+    const basis = req.query.basis === "standalone" ? "standalone" : "consolidated";
+    return res.json({
+      data: {
+        type: basis,
+        units_in: "crore",
+        full_statement: [
+          {
+            particular: "Trade_Receivables",
+            history: [
+              { period: "2025", value: basis === "standalone" ? 200 : 380 },
+              { period: "2026", value: basis === "standalone" ? 240 : 418 },
+            ],
+          },
+          {
+            particular: "Inventories",
+            history: [
+              { period: "2025", value: 610 },
+              { period: "2026", value: 671 },
+            ],
+          },
+          {
+            particular: "Trade_Payables",
+            history: [
+              { period: "2025", value: 1690 },
+              { period: "2026", value: 1859 },
+            ],
+          },
+          {
+            particular: "Current_Assets",
+            history: [
+              { period: "2025", value: 1800 },
+              { period: "2026", value: 2000 },
+            ],
+          },
+          {
+            particular: "Current_Liabilities",
+            history: [
+              { period: "2025", value: 2300 },
+              { period: "2026", value: 2500 },
+            ],
+          },
+          {
+            particular: "Total_Borrowings",
+            history: [
+              { period: "2025", value: 1000 },
+              { period: "2026", value: 900 },
+            ],
+          },
+          {
+            particular: "Shareholders_Equity",
+            history: [
+              { period: "2025", value: 3000 },
+              { period: "2026", value: 3600 },
+            ],
+          },
+        ],
+      },
+    });
+  }
   return res.json({ data: { full_statement: [] } });
 });
 app.use(express.static(path.resolve("dist")));
@@ -392,9 +485,26 @@ try {
   );
   assert.ok(
     await evaluate(
-      "!document.querySelector('.stock-page').innerText.match(/Semantic Fundamental Layer|Narrative Translators|Layer [12]/i)",
+      "!document.querySelector('.stock-page').innerText.match(/Semantic Fundamental Layer|Narrative Translators|Layer [12]|Analyst ratio matrix|Valuation, Profitability, Leverage/i)",
     ),
   );
+  await waitFor("document.querySelectorAll('.stock-ratios-table tbody tr').length === 6");
+  const ratioLabels = await evaluate(
+    "[...document.querySelectorAll('.stock-ratios-table tbody th')].map(th => th.textContent)",
+  );
+  assert.deepEqual(ratioLabels, [
+    "Debtor Days",
+    "Inventory Days",
+    "Days Payable",
+    "Cash Conversion Cycle",
+    "Working Capital Days",
+    "ROCE %",
+  ]);
+  await evaluate("document.querySelector('.stock-basis-link').click()");
+  await waitFor(
+    "document.querySelector('.stock-ratios-basis').textContent.includes('Standalone')",
+  );
+  console.log("Multi-year Ratios table and Consolidated/Standalone switch passed");
   for (const id of [
     "stock-fundamentals",
     "stock-analysis",

@@ -22,6 +22,7 @@ import {
   normalizeRatios,
   explainFundamental,
   computeExecutiveVerdict,
+  computeHistoricalRatios,
   generateProsAndCons,
   deriveRatiosFromStatements,
   mergeStockData,
@@ -501,4 +502,106 @@ test("v4 deriveRatiosFromStatements computes EPS, OPM, Sales/Profit Growth, D/E,
   assert.equal(derived.opm, 20);
   assert.equal(derived.debtEquity, 0.25);
   assert.equal(derived.roce, 19.2);
+});
+
+test("computeHistoricalRatios computes Screener-style efficiency and ROCE rows", () => {
+  const result = computeHistoricalRatios({
+    incomePayload: {
+      type: "consolidated",
+      time_period: "yearly",
+      full_statement: [
+        {
+          particular: "Revenue_from_Operations",
+          history: [
+            { period: "2024", value: 3650 },
+            { period: "2025", value: 7300 },
+          ],
+        },
+        {
+          particular: "Cost_of_Goods_Sold",
+          history: [
+            { period: "2024", value: 1825 },
+            { period: "2025", value: 3650 },
+          ],
+        },
+        {
+          particular: "Operating_Profit_EBIT",
+          history: [
+            { period: "2024", value: 500 },
+            { period: "2025", value: 1120 },
+          ],
+        },
+      ],
+    },
+    balancePayload: {
+      type: "consolidated",
+      full_statement: [
+        {
+          particular: "Trade_Receivables",
+          history: [
+            { period: "2024", value: 180 },
+            { period: "2025", value: 380 },
+          ],
+        },
+        {
+          particular: "Inventories",
+          history: [
+            { period: "2024", value: 300 },
+            { period: "2025", value: 610 },
+          ],
+        },
+        {
+          particular: "Trade_Payables",
+          history: [
+            { period: "2024", value: 780 },
+            { period: "2025", value: 1690 },
+          ],
+        },
+        {
+          particular: "Current_Assets",
+          history: [
+            { period: "2024", value: 1000 },
+            { period: "2025", value: 1800 },
+          ],
+        },
+        {
+          particular: "Current_Liabilities",
+          history: [
+            { period: "2024", value: 1200 },
+            { period: "2025", value: 2300 },
+          ],
+        },
+        {
+          particular: "Total_Borrowings",
+          history: [
+            { period: "2024", value: 500 },
+            { period: "2025", value: 1000 },
+          ],
+        },
+        {
+          particular: "Shareholders_Equity",
+          history: [
+            { period: "2024", value: 1500 },
+            { period: "2025", value: 3000 },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(result.hasAnyData, true);
+  assert.deepEqual(result.periods, ["Mar 2024", "Mar 2025"]);
+  const byKey = Object.fromEntries(result.rows.map((r) => [r.key, r.values]));
+  assert.deepEqual(byKey.debtorDays, [18, 19]);
+  assert.deepEqual(byKey.inventoryDays, [60, 61]);
+  assert.deepEqual(byKey.daysPayable, [156, 169]);
+  assert.deepEqual(byKey.cashConversionCycle, [-78, -89]);
+  assert.deepEqual(byKey.workingCapitalDays, [-20, -25]);
+  assert.deepEqual(byKey.rocePct, [25, 28]);
+  assert.equal(result.cogsBasis, "cogs");
+
+  const mismatched = computeHistoricalRatios({
+    incomePayload: { type: "consolidated", full_statement: [] },
+    balancePayload: { type: "standalone", full_statement: [] },
+  });
+  assert.equal(mismatched.hasAnyData, false);
 });
