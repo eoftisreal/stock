@@ -153,7 +153,19 @@ export default function Company({
     [dataWarning, setDataWarning] = useState(""),
     [busy, setBusy] = useState(true),
     [profile, setProfile] = useState(null),
-    [activeSection, setActiveSection] = useState("stock-overview"),
+    [activeSection, setActiveSection] = useState(() => {
+      const hash = window.location.hash.slice(1);
+      return [
+        "stock-overview",
+        "stock-fundamentals",
+        "stock-analysis",
+        "stock-financials",
+        "stock-peers",
+        "stock-notes",
+      ].includes(hash)
+        ? hash
+        : "stock-overview";
+    }),
     [statementState, setStatementState] = useState({}),
     [retry, setRetry] = useState(0);
   const chartContext = `${stock.symbol}:${days}:${unit}`;
@@ -166,6 +178,24 @@ export default function Company({
   useEffect(() => {
     document.body.classList.add("stock-detail-view");
     return () => document.body.classList.remove("stock-detail-view");
+  }, []);
+
+  useEffect(() => {
+    const validSections = new Set([
+      "stock-overview",
+      "stock-fundamentals",
+      "stock-analysis",
+      "stock-financials",
+      "stock-peers",
+      "stock-notes",
+    ]);
+    const onHashChange = () => {
+      const hash = window.location.hash.slice(1);
+      if (validSections.has(hash)) setActiveSection(hash);
+      else if (!hash) setActiveSection("stock-overview");
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
   function updateProfile(data) {

@@ -395,12 +395,51 @@ try {
       "!document.querySelector('.stock-page').innerText.match(/Semantic Fundamental Layer|Narrative Translators|Layer [12]/i)",
     ),
   );
+  for (const id of [
+    "stock-fundamentals",
+    "stock-analysis",
+    "stock-financials",
+    "stock-notes",
+  ]) {
+    await evaluate(
+      `document.querySelector('.stock-section-nav a[href="#${id}"]').click()`,
+    );
+    await evaluate(
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))",
+    );
+    const navState = await evaluate(`(() => {
+      const el = document.getElementById(${JSON.stringify(id)});
+      const rect = el.getBoundingClientRect();
+      return {
+        hash: location.hash,
+        scrollY: window.scrollY,
+        top: rect.top,
+        bottom: rect.bottom,
+        viewportHeight: window.innerHeight,
+        active: document.querySelector('.stock-section-nav a.active')?.getAttribute('href'),
+      };
+    })()`);
+    assert.equal(navState.hash, `#${id}`);
+    assert.equal(navState.active, `#${id}`);
+    assert.ok(
+      navState.scrollY > 200,
+      `${id} scrolled back to top (scrollY=${navState.scrollY})`,
+    );
+    assert.ok(
+      navState.top < navState.viewportHeight && navState.bottom > 0,
+      `${id} is not visible after clicking its tab (${JSON.stringify(navState)})`,
+    );
+  }
+  console.log("Company section tabs keep scroll position on target section");
   await send("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,
     deviceScaleFactor: 1,
     mobile: true,
   });
+  await evaluate(
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+  );
   dimensions = await measure();
   console.log("Company narrow:", JSON.stringify(dimensions));
   assert.ok(

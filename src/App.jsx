@@ -470,6 +470,7 @@ export default function App() {
   const cmdInputRef = useRef(null);
   const attemptedRatioSymbols = useRef(new Set());
   const didRouteSync = useRef(false);
+  const lastRoute = useRef(window.location.pathname + window.location.search);
   useEffect(() => {
     setWorkspace((previous) =>
       JSON.stringify(previous.comparison) === JSON.stringify(selected)
@@ -524,6 +525,9 @@ export default function App() {
   useEffect(() => {
     history.scrollRestoration = "manual";
     const onPop = (event) => {
+      const nextRoute = location.pathname + location.search;
+      if (nextRoute === lastRoute.current) return;
+      lastRoute.current = nextRoute;
       const route = readRoute(location.href);
       setCompany(route.company);
       setTab(route.tab);
@@ -561,13 +565,18 @@ export default function App() {
     });
     if (!didRouteSync.current) {
       didRouteSync.current = true;
-      history.replaceState({ ...history.state }, "", url);
+      history.replaceState({ ...history.state }, "", url + location.hash);
+      lastRoute.current = url;
       return;
     }
-    if (location.pathname + location.search === url) return;
+    if (location.pathname + location.search === url) {
+      lastRoute.current = url;
+      return;
+    }
     const previousPath = location.pathname;
     history.replaceState({ ...history.state, scrollY: window.scrollY }, "");
     history.pushState({}, "", url);
+    lastRoute.current = url;
     if (previousPath !== location.pathname) window.scrollTo(0, 0);
   }, [
     company,
