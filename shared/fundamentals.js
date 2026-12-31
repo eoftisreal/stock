@@ -714,7 +714,7 @@ export function computeHistoricalRatios({
     payableValues.push(round(payable));
     cccValues.push(round(cycle));
     wcValues.push(round(wc));
-    roceValues.push(round(roce));
+    roceValues.push(roce == null ? null : Number(roce.toFixed(2)));
     liquidity.push(ca != null && cl > 0 ? Number((ca / cl).toFixed(2)) : null);
     margins.push(
       rev > 0 && netIncome.has(k)
@@ -772,7 +772,7 @@ export function computeHistoricalRatios({
     },
     {
       key: "rocePct",
-      label: "ROCE %",
+      label: "ROCE (year-end)",
       unit: "%",
       emphasis: true,
       values: roceValues,

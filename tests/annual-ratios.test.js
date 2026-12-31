@@ -40,7 +40,7 @@ test("matched annual filing completes Reliance ratios using signed changes in in
     daysPayable: 84,
     cashConversionCycle: 24,
     workingCapitalDays: 18,
-    rocePct: 9,
+    rocePct: 9.18,
   });
   assert.equal(result.cogsBasis, "materials");
   assert.equal(result.details[0].cogs, 688663);

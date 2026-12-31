@@ -195,6 +195,7 @@ export default function Company({
   });
   const infoRef = useRef(null);
   const manualScrollUntil = useRef(0);
+  const initialSection = useRef(window.location.hash.slice(1));
 
   useEffect(() => {
     document.body.classList.add("stock-detail-view");
@@ -222,6 +223,36 @@ export default function Company({
       window.removeEventListener("resize", syncHeaderHeight);
     };
   }, []);
+
+  useEffect(() => {
+    // The browser looks for the fragment before the lazy company page mounts.
+    // Realign as the chart and statements settle, until the user takes over.
+    const id = initialSection.current;
+    if (!SECTION_IDS.includes(id)) return;
+    const events = ["pointerdown", "wheel", "keydown", "hashchange"];
+    const detach = () =>
+      events.forEach((event) => window.removeEventListener(event, stop));
+    const stop = () => {
+      initialSection.current = null;
+      detach();
+    };
+    events.forEach((event) =>
+      window.addEventListener(event, stop, { passive: true }),
+    );
+    const frame = requestAnimationFrame(() => {
+      if (!initialSection.current || window.location.hash !== "#" + id) return;
+      const target = document.getElementById(id);
+      if (!target) return;
+      manualScrollUntil.current = Date.now() + 750;
+      setActiveSection(id);
+      target.scrollIntoView({ block: "start", behavior: "instant" });
+      if (!busy && !chartBusy) stop();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      detach();
+    };
+  }, [headerHeight, busy, chartBusy, peers.length]);
 
   useEffect(() => {
     const onHashChange = () => {

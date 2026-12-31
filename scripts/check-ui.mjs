@@ -502,7 +502,7 @@ try {
     "Days Payable",
     "Cash Conversion Cycle",
     "Working Capital Days",
-    "ROCE %",
+    "ROCE (year-end)",
   ]);
   await evaluate(
     "document.querySelector('#stock-ratios .stock-basis-link').click()",
@@ -597,6 +597,31 @@ try {
   })`);
   assert.deepEqual(orderCheck.nav, orderCheck.dom);
   console.log("Company section tabs keep scroll position on target section");
+  async function checkRatiosLink() {
+    await send("Page.navigate", { url: base + "/screener" });
+    await waitFor(
+      "Boolean(document.querySelector('.results tbody tr .companylink'))",
+    );
+    await send("Page.navigate", {
+      url: base + "/company/RELIANCE?from=Screener#stock-ratios",
+    });
+    await waitFor(`location.pathname === '/company/RELIANCE' &&
+      document.querySelector('#stock-fundamentals button')?.disabled === false &&
+      document.querySelectorAll('[data-metric=rocePct]').length === 2`);
+    await waitFor(`(() => {
+      const nav = document.querySelector('.stock-section-nav');
+      const top = document.querySelector('#stock-ratios').getBoundingClientRect().top;
+      return nav.querySelector('a.active')?.hash === '#stock-ratios' &&
+        top >= nav.getBoundingClientRect().bottom && top < 180;
+    })()`);
+    assert.equal(
+      await evaluate(
+        "[...document.querySelectorAll('[data-metric=rocePct]')].at(-1).innerText",
+      ),
+      "28.89%",
+    );
+  }
+  await checkRatiosLink();
   await send("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,
@@ -611,6 +636,10 @@ try {
   assert.ok(
     dimensions.document <= dimensions.width,
     "Company document overflows at narrow width",
+  );
+  await checkRatiosLink();
+  console.log(
+    "Direct Ratios links open below the sticky navigation on desktop and mobile",
   );
   await send("Page.navigate", { url: base + "/company/HDFCBANK" });
   await waitFor(
